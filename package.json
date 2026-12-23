@@ -1,6 +1,6 @@
 {
   "name": "rokid-head-pointer",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Dependency-free head tracking, target activation and opt-in dwell clicks for Rokid AIUI Pages",
   "type": "module",

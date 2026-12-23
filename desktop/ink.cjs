@@ -8,7 +8,13 @@ for(const file of ['app.json','app.js','lib/head-pointer.js','pages/index/index.
 }
 const main='pages/index/index.js',xml='pages/index/index.wxml';
 files[xml]=files[xml].replace('id="right"','id="right" ink:if="{{show}}"');
-files[main]=files[main].replace("data: {","data: {show:true,").replace("this.pointer.start();","").replace("    this.pointer.addTarget('#right',{id:'right'});",`
+files[main]=files[main].replace("data: {","data: {show:true,").replace('root:this,',`
+    root:this,
+    sensorFactory:()=>({
+      addEventListener(){}, removeEventListener(){},
+      start(){ console.log('PROBE sensor start'); },
+      stop(){ console.log('PROBE sensor stop'); }
+    }),`).replace("    this.pointer.addTarget('#right',{id:'right'});",`
     const dispose=this.pointer.addTarget('#right',{id:'right'});
     const p=this.pointer;
     console.log('PROBE mounted');
@@ -27,7 +33,13 @@ files[main]=files[main].replace("data: {","data: {show:true,").replace("this.poi
             console.log('PROBE replacement',JSON.stringify(p.snapshot()));
             this.pointer.addTarget('#right',{id:'right'});
             for(let i=1150;i<=2100;i+=50)p.tick(i);
-            console.log('PROBE done',this.data.message,JSON.stringify(p.snapshot()));
+            console.log('PROBE dwell',this.data.message,JSON.stringify(p.snapshot()));
+            this.onKeyUp({code:'Backspace'});
+            this.onHide();this.onShow();
+            console.log('PROBE card',this.paused,JSON.stringify(p.snapshot()));
+            this.onKeyUp({code:'Enter'});
+            this.onHide();
+            console.log('PROBE done');
           },120));
         },330);
       }),200);
@@ -57,7 +69,9 @@ let logs=[];
  fs.mkdirSync('dist',{recursive:true});
  await p.screenshot({path:'dist/ink-test.png'});
  const output=logs.join('\n');
- for(const signal of ['PROBE manual','"activeId":"left"','"activeId":"right"','PROBE removed','PROBE replacement','PROBE done 自动点击右侧']) if(!output.includes(signal)) throw Error('Missing '+signal);
- for(const label of ['removed','replacement']) if(!logs.some(line=>line.includes('PROBE '+label)&&line.includes('"hoverId":null')&&line.includes('"progress":0')))throw Error(label);
+ for(const signal of ['PROBE manual','"activeId":"left"','"activeId":"right"','PROBE removed','PROBE replacement','PROBE dwell 自动点击右侧','PROBE done']) if(!output.includes(signal)) throw Error('Missing '+signal);
+ for(const label of ['removed','replacement','card true']) if(!logs.some(line=>line.includes('PROBE '+label)&&line.includes('"hoverId":null')&&line.includes('"progress":0')))throw Error(label);
+ const lifecycle=output.match(/PROBE (?:sensor (?:start|stop)|card true)/g);
+ if(lifecycle?.join(',')!=='PROBE sensor start,PROBE sensor stop,PROBE card true,PROBE sensor start,PROBE sensor stop') throw Error('Unexpected subscription sequence: '+lifecycle);
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
