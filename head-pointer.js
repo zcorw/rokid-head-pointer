@@ -1,4 +1,5 @@
-// rokid-head-pointer 0.3.0 | Portable ESM for AIUI Pages. No host side effects on import.
+// rokid-head-pointer 0.3.1 | Portable ESM for AIUI Pages. No host side effects on import.
+// SPDX-License-Identifier: 0BSD
 // The copy helper embeds page-specific position rules for Ink hosts without DOMRect.
 const hpLayouts = {};
 

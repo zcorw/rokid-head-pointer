@@ -25,6 +25,8 @@ jobs:
       - name: Smoke test the packed CLI without network access
         run: |
           archive="$(npm pack --silent --ignore-scripts)"
+          tar -xOf "$archive" package/LICENSE | cmp LICENSE -
+          node -e "require('node:assert/strict').equal(require('./package.json').license, '0BSD')"
           demo="$(mktemp -d)"
           mkdir "$demo/agent"
           cp example/agent/app.json "$demo/agent/"
@@ -37,4 +39,5 @@ jobs:
           echo '.probe { left: 321px; }' >> agent/pages/index/index.wxss
           npm run build
           npm exec --offline -- rokid-head-pointer check
+          grep -Fxq '// SPDX-License-Identifier: 0BSD' agent/lib/head-pointer.js
           grep -q '321px' agent/lib/head-pointer.js
