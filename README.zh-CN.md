@@ -6,13 +6,29 @@
 
 ## 接入其他 Agent
 
-先将本仓库克隆到 Agent 项目旁边，文件夹名为 `rokid-head-pointer`。在包含 `agent/app.json` 的项目根目录执行以下命令。如果当前目录直接包含 `app.json`，末尾参数改为 `.`。只会将一个无依赖的 ES 模块复制到 AIUI 包内。
+CLI 需要 Node.js 22 或更高版本。在包含 `agent/app.json` 的 npm 项目根目录执行以下命令。若要打包 Agent，请先在项目中安装官方 AIX CLI，或确保 PATH 中有 `aix`。
 
-```powershell
-node ../rokid-head-pointer/copy-to-agent.mjs .\agent
+```sh
+npm install -D rokid-head-pointer
+npx rokid-head-pointer init
+npx rokid-head-pointer check
+npm run build
 ```
 
-升级时先核对本地副本的改动，再追加 `--update`。脚本会跳过内容相同的文件，并拒绝覆盖无关文件。修改样式表中的定位规则后应再次运行脚本。直接复制 [head-pointer.js](head-pointer.js) 适用于手动区域、浏览器原生测量和 Ink 内联定位。使用 Node 或打包工具的项目也可引用本地包，附有 [TypeScript 声明](head-pointer.d.ts)。
+Agent 内只生成一个无运行时依赖的 `agent/lib/head-pointer.js`。CLI 会保留页面代码和模板。请按下方示例接入事件处理和指针显示。
+
+| 命令 | 作用 |
+| --- | --- |
+| `init [agent-dir]` | 生成模块，将路径写入 `package.json` 的 `rokidHeadPointer.agentDir`，并将 `rokid-head-pointer sync` 追加到 `prebuild`，重复执行不会重复添加。保留原有构建命令，缺少时添加输出到 `dist/agent.aix` 的 AIX 打包命令。 |
+| `sync [agent-dir]` | 根据已安装版本和页面定位规则重新生成模块。如果构建流程跳过 npm 生命周期脚本，请手动执行。 |
+| `check [agent-dir]` | 只读检查生成文件、依赖声明和构建脚本。缺失、过期或配置不一致时返回非零退出码。Agent 本身仍需通过 `aix check` 检查。 |
+| `--version`、`--help` | 查看已安装版本或用法。 |
+
+CLI 默认查找当前目录中的 `agent/app.json` 或 `app.json`。如果目录不同，在项目根目录执行 `npx rokid-head-pointer init ./apps/glasses`。每个 npm 项目配置一个 Agent，目录须位于项目内。如果执行 `init` 前没有安装依赖，请再运行 `npm install` 安装依赖并更新锁文件。检查 `package.json` 的改动并提交锁文件。
+
+**升级。** 运行 `npm install -D rokid-head-pointer@latest`，再执行 `npx rokid-head-pointer sync`。新版生成的模块带有校验值。自动同步会拒绝覆盖手工修改过的副本和没有校验值的旧版副本。先备份并检查改动，再用 `npx rokid-head-pointer init --update` 迁移旧项目，或用 `npx rokid-head-pointer sync --update` 替换改过的工具包副本。即使使用该选项，CLI 也会拒绝覆盖无关文件。
+
+**手动接入。** 克隆仓库后仍可使用 `node ../rokid-head-pointer/copy-to-agent.mjs ./agent` 和显式的 `--update` 参数。该命令不修改 npm 脚本。直接复制 [head-pointer.js](head-pointer.js) 仅支持手动区域、浏览器原生测量和 Ink 内联定位。使用打包工具的项目可直接从 `rokid-head-pointer` 导入，附有 [TypeScript 声明](head-pointer.d.ts)。
 
 ### 在页面中接入
 

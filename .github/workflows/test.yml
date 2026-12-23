@@ -22,3 +22,19 @@ jobs:
       - run: npm test
       - run: npm run example
       - run: node --check example/agent/lib/head-pointer.js
+      - name: Smoke test the packed CLI without network access
+        run: |
+          archive="$(npm pack --silent --ignore-scripts)"
+          demo="$(mktemp -d)"
+          mkdir "$demo/agent"
+          cp example/agent/app.json "$demo/agent/"
+          cp -R example/agent/pages "$demo/agent/"
+          echo '{"private":true,"scripts":{"build":"node --check agent/lib/head-pointer.js"}}' > "$demo/package.json"
+          cp "$archive" "$demo/kit.tgz"
+          cd "$demo"
+          npm install --offline --ignore-scripts --no-audit --no-fund -D ./kit.tgz
+          npm exec --offline -- rokid-head-pointer init
+          echo '.probe { left: 321px; }' >> agent/pages/index/index.wxss
+          npm run build
+          npm exec --offline -- rokid-head-pointer check
+          grep -q '321px' agent/lib/head-pointer.js
