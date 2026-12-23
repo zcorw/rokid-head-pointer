@@ -1,0 +1,138 @@
+# Rokid 头部指针工具包
+
+[English](README.md) · 简体中文
+
+在 Rokid AIUI 页面内转头移动指针。工具包负责判断指向哪个控件、何时激活、何时触发点击。默认只支持手动确认，可以按需开启停留自动点击。页面负责绘制指针、显示高亮、执行操作和导航。
+
+## 接入其他 Agent
+
+先将本仓库克隆到 Agent 项目旁边，文件夹名为 `rokid-head-pointer`。在包含 `agent/app.json` 的项目根目录执行以下命令。如果当前目录直接包含 `app.json`，末尾参数改为 `.`。只会将一个无依赖的 ES 模块复制到 AIUI 包内。
+
+```powershell
+node ../rokid-head-pointer/copy-to-agent.mjs .\agent
+```
+
+升级时先核对本地副本的改动，再追加 `--update`。脚本会跳过内容相同的文件，并拒绝覆盖无关文件。修改样式表中的定位规则后应再次运行脚本。直接复制 [head-pointer.js](head-pointer.js) 适用于手动区域、浏览器原生测量和 Ink 内联定位。使用 Node 或打包工具的项目也可引用本地包，附有 [TypeScript 声明](head-pointer.d.ts)。
+
+### 在页面中接入
+
+以下代码用于 `agent/pages/index/index.js`。用 `x,y` 绘制指针，用 `focus` 高亮控件，将 `onClick` 换成项目自身的操作。[双按钮示例](example/agent/pages/index)包含完整 WXML 和 WXSS。
+
+```js
+import { createHeadPointer } from '../../lib/head-pointer.js';
+
+export default {
+  data: { x: 240, y: 176, focus: '', action: '', error: '' },
+  onLoad() {
+    this.pointer = createHeadPointer({
+      root: this,
+      pagePath: 'pages/index/index',
+      autoClick: false,
+      activationDelayMs: 0,
+      dwellMs: 1000,
+      onActivate: id => this.setData({ focus: id }),
+      onDeactivate: () => this.setData({ focus: '' }),
+      onClick: (id, event) => this.setData({ action: id + '/' + event.source }),
+      onFrame: ({ x, y }) => this.setData({ x, y }),
+      onError: error => this.setData({ error: error.message })
+    });
+  },
+  onReady() {
+    this.pointer.addTarget('#left', { id: 'left' });
+    this.pointer.addTarget('#right', { id: 'right' });
+  },
+  onShow() { this.pointer.start(); },
+  onHide() { this.pointer.stop(); },
+  onUnload() { this.pointer.destroy(); },
+  onKeyUp(e) {
+    if (e.code === 'Enter' && this.pointer.confirm() !== null) e.preventDefault();
+  }
+};
+```
+
+## 注册和移除目标
+
+在节点已挂载的 `onReady` 或 `setData` 回调中调用 `addTarget`。选择器匹配第一个节点。未指定 ID 时以选择器字符串作为 ID，节点尚未挂载或 ID 重复时抛错。下面是独立用法示例，其中动作函数由应用提供。
+
+```js
+const dispose = pointer.addTarget('#play', {
+  id: 'play',
+  onActivate: id => highlight(id),
+  onDeactivate: id => clearHighlight(id),
+  onClick: (id, event) => play(event.source)
+});
+
+pointer.addTarget({ id: 'back', x: 20, y: 90, width: 140, height: 80 });
+pointer.addTarget({ id: 'dot', x: 340, y: 130, radius: 40 });
+
+dispose();
+pointer.removeTarget('back');
+```
+
+- 也可以传 `{id, selector}`、`{id, element}` 或在手动区域加上 `owner`。工具包监听对象的 `destroy` 和 `detached` 事件，支持 EventTarget 和带 `on/off` 的事件对象。无生命周期事件的普通对象需调用返回的注销函数。
+- 注销时取消激活和自动点击计时、清除焦点并移除监听。注销函数可重复调用，不会误删之后注册的同名控件。局部和全局回调都设置时，两者都会执行。
+- 浏览器用 `getBoundingClientRect()` 读取实际矩形。传入元素作为 `root` 时使用相对于根的坐标。MutationObserver 检测移除或替换。在 Ink 中，每次检测命中及确认前重新查询原节点的身份，空闲时每 200 ms 检查一次。可在布局更新回调中主动调用 `refreshTargets()`。同名新节点需重新注册。
+- `stop()` 暂停采样，保留注册以便恢复。`destroy()` 用于卸载，释放传感器、监听和轮询。旧版 `targets` 初始化参数仍兼容。调用 `setTargets(list)` 会清空原注册和自定义命中检测，适用于整批替换手动区域。
+
+### Ink 的坐标来源
+
+官方 Ink 0.22.0 电脑运行时的 [Entity](https://github.com/yodaos-project/AIUI/blob/main/documentation/3-api/framework/entity.md) 有选择器和实时宽高，没有浏览器式位置接口。复制脚本会读取 app.wxss、页面 wxss 或 .ink 的 style，提取简单选择器定位规则并写入副本。多页项目要传与 app.json 一致的 `pagePath`。无需在 JS 中再填写按钮位置。工具在运行时读取当前 class、内联样式、宽高和祖先滚动量。
+
+支持以页面原点为基准，使用绝对定位、明确的左右和上下偏移量（px 或百分比）的矩形。示例直接复用了页面原有布局。无法从此接口通用推断 Flex/Grid 自动排版、复杂变换、层叠裁剪、导入样式和媒体查询。此类目标请显式提供 `measure(node, root)` 返回 `{x,y,width,height}` 或 `null`，或者使用手动区域。无法解析的必要偏移会报错，宽高为零时暂不命中。
+
+## 时间设置
+
+| 配置 | 默认值 | 作用 |
+| --- | --- | --- |
+| `activationDelayMs` | 0 | 指向控件后等待多久激活，0 表示立即激活。 |
+| `autoClick` | false | 是否在连续停留时自动点击一次。 |
+| `dwellMs` | 1000 | 激活后再等待多久触发点击，须大于 0。 |
+| `maxGapMs` | 100 | 采样间隔超过此值时重新计时，并忽略该段位移。 |
+
+以下两行分别演示开启和关闭，使用时按需选择。第一行会在指向后 150 毫秒激活，再等待 800 毫秒，总计 950 毫秒后在首个满足条件的样本触发点击。
+
+```js
+this.pointer.configure({ autoClick: true, activationDelayMs: 150, dwellMs: 800 });
+this.pointer.configure({ autoClick: false });
+```
+
+初始位置在中心，首个有效样本即可开始计时。切换目标、移出、隐藏页面或调整时间配置会取消待触发的点击。手动确认可在激活前点击当前指向的目标。手动或自动点击之后，须先移开才会再次自动点击，仍可主动手动确认。没有新样本时不会自动点击。
+
+## 坐标和回调
+
+- `bounds` 默认为 `{ left: 0, top: 0, width: 480, height: 352 }`。宽高表示移动跨度。坐标四舍五入到逻辑像素，两端均可到达。若要求整个指针始终可见，按指针半径向内缩小边界。
+- 圆形用圆心坐标，包含圆周。矩形用左上角坐标，排除右边界和下边界。重叠时按数组顺序取第一个。ID 为不重复的非空字符串或有限数字，支持 0。未命中返回 `null`。
+- 自定义 `hitTest(x,y)` 返回 ID 或 null，在已注册区域都未命中时调用。`createHitTest(targets)` 可生成可复用的命中检测函数。
+- `onHoverChange(id, previous)` 即时报告进入、切换和离开。`onActivate(id)` 与 `onDeactivate(id)` 通知激活和失活。`onClick(id,{source,elapsedMs,x,y})` 区分 `manual` 手动点击与 `dwell` 停留点击。计时值不含激活前的等待。
+- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
+- `start()` 订阅宿主陀螺仪，`stop()` 释放并清空焦点，`center()` 回中，`leave()` 清除本次指向状态，`confirm()` 返回点击的 ID 或 null。用 `onError` 处理无传感器或启动失败。
+- `configure()` 支持上述时间设置和 `gain`（1）、`horizontalGain`（1.5）、`verticalGain`（2）、`deadZone`（0.015 rad/s）和 `frequency`（请求 60 Hz，停止后修改）。绕 X 轴旋转控制纵向，绕 Y 轴旋转控制横向，两个方向均取负。相对跟随可能出现漂移。
+
+## 脱离眼镜测试
+
+用 `sample(timestampMs, pitchRadPerSec, yawRadPerSec)` 逐条输入样本，静止时也要输入，时间戳须严格递增。若模拟器使用独立时钟，用 `move(ms,pitch,yaw)` 输入位移，用 `tick(nowMs)` 推进计时。勿与实际传感器同时驱动。Node 22+ 无需安装依赖即可运行测试，AIX 命令使用官方 CLI。
+
+```powershell
+cd rokid-head-pointer
+npm test
+node copy-to-agent.mjs ./example/agent --update
+aix check ./example/agent
+node -e "require('node:fs').mkdirSync('dist',{recursive:true})"
+aix pack ./example/agent -o ./dist/example.aix
+```
+
+双按钮示例默认手动确认，ArrowDown 切换自动点击，ArrowUp 回中。示例等待 150 毫秒激活，再停留 800 毫秒点击。独立的九点测试项目使用立即激活和 1000 毫秒停留，靶点和计分逻辑保留在项目内部。
+
+运动映射参考 [Lens Navigator HeadMotion](https://github.com/error0327/rokid-browser/blob/e24e9bb86c0d5864cd598d2e20e95c8a8f6a4833/app/src/main/java/de/baumann/browser/view/HeadMotion.java)。另见 [AIUI 陀螺仪](https://github.com/yodaos-project/AIUI/blob/main/documentation/3-api/device/gyroscope.md)。
+
+## 桌面集成测试
+
+电脑装有 Chrome 时，执行 `npm install --no-save --package-lock=false playwright @yodaos-pkg/ink@0.22.0`，再执行 `npm run test:desktop`。这些可选依赖不会进入 Agent。测试先验证浏览器中移动的控件，然后在 Ink 预览中模拟头动，验证停留期间卸载控件及同名新节点重新注册。截图保存在 `dist/ink-test.png`。测试不连接眼镜。
+
+## 0.2.1 真机验证
+
+部分 Ink 设备可读取尺寸，但没有 `Entity.matches()`。工具包会根据实时属性匹配简单的类名、ID 和标签规则，复杂规则使用页面的 `querySelectorAll()`。已有 Agent 需要重新运行复制脚本更新。
+
+在 RG-glasses 的临时双按钮页面上，预设采样验证了延迟激活、手动确认、移除控件时取消计时和新节点重新注册。另一次测试将右侧按钮移到指针初始位置，使用真实陀螺仪数据激活，设定停留 800 毫秒，实测 801 毫秒点击一次。清理时已释放传感器。另一次九点佩戴测试中，通过头动和一秒停留依次命中全部九个目标，没有多余点击。本轮未测长期漂移或镜腿手势。
+
+在测试固件上，从全屏返回助手卡片会重新显示页面并触发 `onShow`。卡片可能在息屏后继续接收采样。若页面有明确的“结束测试”操作，应主动调用 `pointer.stop()`，并在用户开始新一轮前避免在 `onShow` 中重启采样。

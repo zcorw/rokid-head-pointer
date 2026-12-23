@@ -1,0 +1,12 @@
+.page { position: relative; width: 480px; height: 352px; background-color: #000000; overflow: hidden; }
+.title, .help { position: absolute; width: 480px; text-align: center; color: #00ff66; font-size: 20px; }
+.title { top: 40px; }
+.help { top: 295px; font-size: 17px; }
+.button { position: absolute; top: 114px; width: 184px; height: 124px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; border: 2px solid #27834a; border-radius: 14px; }
+.left { left: 24px; }
+.right { left: 272px; }
+.label { color: #70ed98; font-size: 26px; }
+.selected { border: 6px solid #00ff66; background-color: #003319; }
+.selected .label { color: #afffc7; font-weight: bold; }
+.progress { position: absolute; top: 265px; left: 160px; height: 4px; background-color: #00ff66; }
+.cursor { position: absolute; margin-left: -5px; margin-top: -5px; width: 10px; height: 10px; background-color: #afffc7; border-radius: 5px; }

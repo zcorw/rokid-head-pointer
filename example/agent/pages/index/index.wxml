@@ -1,0 +1,8 @@
+<view class="page">
+  <text class="title">{{message}}</text>
+  <view id="left" class="button left {{active === 'left' ? 'selected' : ''}}"><text class="label">左侧</text></view>
+  <view id="right" class="button right {{active === 'right' ? 'selected' : ''}}"><text class="label">右侧</text></view>
+  <view class="progress" style="width:{{width}}px;"></view>
+  <text class="help">{{auto ? '自动点击 800 ms' : '单击确认'}}    ↑ 回中    ↓ 切换</text>
+  <view class="cursor" style="left:{{x}}px;top:{{y}}px;"></view>
+</view>

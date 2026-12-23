@@ -1,0 +1,80 @@
+export type TargetId = string | number;
+export type Target = {id:TargetId; x:number; y:number} & (
+  {radius:number; width?:never; height?:never} |
+  {width:number; height:number; radius?:never}
+);
+export type HitTest = (x:number,y:number) => TargetId | null | undefined;
+export interface TargetHandlers {
+  onActivate?:(id:TargetId)=>void;
+  onDeactivate?:(id:TargetId)=>void;
+  onClick?:(id:TargetId,event:ClickEvent)=>void;
+  owner?:object;
+}
+export interface QueryRoot { querySelector(selector:string):object|null }
+export interface MeasuredTarget extends TargetHandlers {
+  root?:QueryRoot;
+  measure?:(node:any,root:QueryRoot|null)=>{x:number;y:number;width:number;height:number}|null;
+}
+export type Registration = (Target & TargetHandlers)
+  | (MeasuredTarget & {selector:string;id?:TargetId})
+  | (MeasuredTarget & {element:object;id:TargetId});
+export interface Settings {
+  /** Default false. Manual confirmation stays available. */
+  autoClick?: boolean;
+  /** Time after activation before one automatic click. Default 1000. */
+  dwellMs?: number;
+  /** Delay from hover to activation in milliseconds. Default 0. */
+  activationDelayMs?: number;
+  gain?: number;
+  horizontalGain?: number;
+  verticalGain?: number;
+  deadZone?: number;
+  maxGapMs?: number;
+  frequency?: number;
+}
+export interface PointerState {
+  x:number; y:number; hoverId:TargetId|null; activeId:TargetId|null;
+  progress:number; gain:number;
+}
+export interface ClickEvent {
+  source:'manual'|'dwell'; elapsedMs:number; x:number; y:number;
+}
+export interface GyroscopeLike {
+  timestamp:number|null; x:number|null; y:number|null; hasReading?:boolean;
+  start():void; stop():void;
+  addEventListener(name:'reading'|'error', fn:(e?:unknown)=>void):void;
+  removeEventListener?(name:'reading'|'error', fn:(e?:unknown)=>void):void;
+}
+export type PointerOptions = Settings & {
+  root?:QueryRoot;
+  pagePath?:string;
+  bounds?: {left?:number;top?:number;width?:number;height?:number};
+  onHoverChange?:(id:TargetId|null,previous:TargetId|null)=>void;
+  onActivate?:(id:TargetId)=>void;
+  onDeactivate?:(id:TargetId)=>void;
+  onClick?:(id:TargetId,event:ClickEvent)=>void;
+  onFrame?:(state:PointerState)=>void;
+  onError?:(error:Error)=>void;
+  onReading?:(timestamp:number,autoClicked:TargetId|null)=>void;
+  sensorFactory?:(options:{frequency:number})=>GyroscopeLike;
+} & ({targets?:readonly Target[];hitTest?:never}|{hitTest:HitTest;targets?:never});
+export interface HeadPointer {
+  addTarget(target:Registration):()=>boolean;
+  addTarget(selector:string,options?:MeasuredTarget & {id?:TargetId}):()=>boolean;
+  removeTarget(id:TargetId):boolean;
+  refreshTargets():void;
+  destroy():void;
+  start():GyroscopeLike|null;
+  stop():void;
+  center():void;
+  leave():void;
+  configure(patch:Settings):void;
+  setTargets(targets:readonly Target[]):void;
+  snapshot():PointerState;
+  confirm():TargetId|null;
+  sample(ms:number,pitch:number,yaw:number):boolean;
+  move(ms:number,pitch:number,yaw:number):boolean;
+  tick(ms:number):TargetId|null;
+}
+export function createHeadPointer(options?:PointerOptions):HeadPointer;
+export function createHitTest(targets:readonly Target[]):(x:number,y:number)=>TargetId|null;

@@ -1,2 +1,138 @@
-# rokid-head-pointer
-Head tracking, selector-based activation and optional dwell clicks for Rokid AIUI Agents
+# Rokid head pointer
+
+English · [简体中文](README.zh-CN.md)
+
+Use head rotation to move a cursor on a Rokid AIUI Page. The toolkit reports which target is under the cursor, when it becomes active and when to run an action. Manual confirmation is always available. Dwell clicks are opt-in. The host Page owns the visuals, actions and navigation.
+
+## Add to an Agent
+
+Clone this repository as `rokid-head-pointer` next to your Agent project. Run the following in a project with an `agent/app.json` file. If your current directory contains `app.json`, use `.` instead of `.\agent`. Only one dependency-free ES module is copied into the AIUI package.
+
+```powershell
+node ../rokid-head-pointer/copy-to-agent.mjs .\agent
+```
+
+For updates, review local changes to the copy before appending `--update`. The helper skips identical files and refuses to replace unrelated files. Run the helper again after changing positioning rules. A direct copy of [head-pointer.js](head-pointer.js) works for manual regions, DOM geometry and inline Ink positioning only. For Node or bundler projects, the local package exports the same functions with [TypeScript declarations](head-pointer.d.ts).
+
+### Page wiring
+
+Use the following logic in `agent/pages/index/index.js`. Draw the cursor at `x,y`, highlight the control named by `focus` and connect `onClick` to your own actions. The [two-button example](example/agent/pages/index) includes working WXML and WXSS.
+
+```js
+import { createHeadPointer } from '../../lib/head-pointer.js';
+
+export default {
+  data: { x: 240, y: 176, focus: '', action: '', error: '' },
+  onLoad() {
+    this.pointer = createHeadPointer({
+      root: this,
+      pagePath: 'pages/index/index',
+      autoClick: false,
+      activationDelayMs: 0,
+      dwellMs: 1000,
+      onActivate: id => this.setData({ focus: id }),
+      onDeactivate: () => this.setData({ focus: '' }),
+      onClick: (id, event) => this.setData({ action: id + '/' + event.source }),
+      onFrame: ({ x, y }) => this.setData({ x, y }),
+      onError: error => this.setData({ error: error.message })
+    });
+  },
+  onReady() {
+    this.pointer.addTarget('#left', { id: 'left' });
+    this.pointer.addTarget('#right', { id: 'right' });
+  },
+  onShow() { this.pointer.start(); },
+  onHide() { this.pointer.stop(); },
+  onUnload() { this.pointer.destroy(); },
+  onKeyUp(e) {
+    if (e.code === 'Enter' && this.pointer.confirm() !== null) e.preventDefault();
+  }
+};
+```
+
+## Register and release targets
+
+Call `addTarget` after mounting, in `onReady` or a `setData` callback. A selector binds its first match. The selector string is the default ID. Unmounted selectors and duplicate IDs throw. The following separate example uses application-supplied actions.
+
+```js
+const dispose = pointer.addTarget('#play', {
+  id: 'play',
+  onActivate: id => highlight(id),
+  onDeactivate: id => clearHighlight(id),
+  onClick: (id, event) => play(event.source)
+});
+
+pointer.addTarget({ id: 'back', x: 20, y: 90, width: 140, height: 80 });
+pointer.addTarget({ id: 'dot', x: 340, y: 130, radius: 40 });
+
+dispose();
+pointer.removeTarget('back');
+```
+
+- You can also pass `{id, selector}`, `{id, element}` or a manual region with an `owner`. The toolkit listens for `destroy` and `detached` on EventTarget or `on/off` owners. Call the disposer for plain objects without a lifecycle event.
+- Removal clears focus, pending activation and dwell, and removes listeners. The returned disposer is idempotent and cannot remove a later registration with the same ID. When both local and global callbacks are supplied, both run.
+- Browsers measure with `getBoundingClientRect()` relative to an element root when supplied. MutationObserver detects removal and replacement. Ink rechecks selector identity during hit tests and before confirmation, and polls every 200 ms when idle. Call `refreshTargets()` after layout changes if needed. Register a replacement node separately.
+- `stop()` pauses sampling while retaining registrations. Call `destroy()` on unload to release the sensor, observers and timers. Initial `targets` remain compatible. `setTargets(list)` clears registrations and any custom resolver before installing manual regions.
+
+### Positioning in Ink
+
+In desktop Ink 0.22.0, [Entity](https://github.com/yodaos-project/AIUI/blob/main/documentation/3-api/framework/entity.en-US.md) exposes selectors and live dimensions, but no DOM-style position getter. The copy helper embeds simple positioning rules from app.wxss and page WXSS or .ink styles. For multiple pages, supply the `pagePath` declared in app.json. The library combines the current classes, inline styles, dimensions and ancestor scroll offsets. Coordinates do not need to be repeated in JS.
+
+Use absolutely positioned boxes with explicit horizontal and vertical offsets in px or percentages and a root at the page origin. The example reuses its existing layout. Flow-based Flex/Grid placement, complex transforms, clipping, imports and media queries cannot be inferred generally in Ink. Use a custom `measure(node, root)` that returns `{x,y,width,height}` or `null`, or supply a manual region. Unresolvable required offsets throw. Zero-size nodes are temporarily ineligible.
+
+## Timing
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `activationDelayMs` | 0 | Wait after entering a target before activating it. Zero means immediate. |
+| `autoClick` | false | Enable one timed click per continuous stay. |
+| `dwellMs` | 1000 | Positive delay from activation to the automatic click. |
+| `maxGapMs` | 100 | A longer sample gap resets pending time and skips movement for that interval. |
+
+These are separate examples of enabling and disabling dwell clicks. The first setting activates at 150 ms and clicks at 950 ms, on the first available sample at or beyond the threshold.
+
+```js
+this.pointer.configure({ autoClick: true, activationDelayMs: 150, dwellMs: 800 });
+this.pointer.configure({ autoClick: false });
+```
+
+The first valid sample can start timing at the center. Changing targets, exiting, hiding or changing timing settings cancels pending time. Manual confirmation can click the currently hovered target before activation. After either kind of click, dwell stays locked until exit. A deliberate manual confirmation remains possible. No samples means no automatic clicks.
+
+## Coordinates and callbacks
+
+- `bounds` defaults to `{ left: 0, top: 0, width: 480, height: 352 }`. Width and height are movement spans. Position is rounded to logical pixels, including the endpoints. Inset bounds by the cursor radius if the entire cursor must remain visible.
+- Circles use center coordinates and include the radius. Rectangles start at the top left and exclude the right and bottom edges. The first matching target wins. IDs are unique nonempty strings or finite numbers, including 0. A miss returns `null`.
+- A custom `hitTest(x,y)` returns an ID or null and is consulted after dynamic targets. `createHitTest(targets)` builds a reusable resolver.
+- `onHoverChange(id, previous)` reports entry, switching and exit immediately. `onActivate(id)` and `onDeactivate(id)` indicate delayed focus and loss of focus. `onClick(id,{source,elapsedMs,x,y})` reports `manual` or `dwell`. The elapsed value excludes activation delay.
+- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
+- `start()` subscribes to the host Gyroscope, `stop()` detaches and clears focus, `center()` recenters, `leave()` clears the current visit and `confirm()` returns the clicked ID or null. Supply `onError` to handle unavailable sensors and startup failures.
+- `configure()` accepts the timing settings and `gain` (1), `horizontalGain` (1.5), `verticalGain` (2), `deadZone` (0.015 rad/s) and `frequency` (60 Hz requested, change while stopped). X-axis rotation drives vertical movement and Y-axis rotation drives horizontal movement. Both are inverted. Relative tracking can drift.
+
+## Test without glasses
+
+Use `sample(timestampMs, pitchRadPerSec, yawRadPerSec)` for each reading, including stationary readings. Use strictly increasing timestamps. For a simulator with independent clocks, call `move(ms,pitch,yaw)` for motion and `tick(nowMs)` for dwell. Do not mix these with the live sensor. Node 22+ runs tests without installing any dependencies. The AIX commands use the official CLI.
+
+```powershell
+cd rokid-head-pointer
+npm test
+node copy-to-agent.mjs ./example/agent --update
+aix check ./example/agent
+node -e "require('node:fs').mkdirSync('dist',{recursive:true})"
+aix pack ./example/agent -o ./dist/example.aix
+```
+
+The example starts in manual mode. ArrowDown toggles automatic clicks and ArrowUp recenters. It uses 150 ms activation and 800 ms dwell. A separate nine-point test Agent uses immediate activation and 1000 ms dwell. Its scoring and targets stay in the lab.
+
+Motion follows the mapping in [Lens Navigator HeadMotion](https://github.com/error0327/rokid-browser/blob/e24e9bb86c0d5864cd598d2e20e95c8a8f6a4833/app/src/main/java/de/baumann/browser/view/HeadMotion.java). See also [AIUI Gyroscope](https://github.com/yodaos-project/AIUI/blob/main/documentation/3-api/device/gyroscope.en-US.md).
+
+## Desktop integration tests
+
+With Chrome installed, run `npm install --no-save --package-lock=false playwright @yodaos-pkg/ink@0.22.0` and then `npm run test:desktop`. These optional tools stay outside the Agent. The tests check a moving DOM control, then simulate head movement in the Ink preview, unmount a button mid-dwell and register its replacement. The screenshot is written to `dist/ink-test.png`. These tests do not contact glasses.
+
+## RG-glasses check for 0.2.1
+
+Some Ink devices expose dimensions but lack `Entity.matches()`. For these devices the toolkit matches simple class, ID and tag rules from live attributes and uses the page’s `querySelectorAll()` for complex rules. Run the copy helper again to update existing Agents.
+
+A temporary two-button page on RG-glasses used scripted samples to verify delayed activation, manual confirmation, cancellation during removal and explicit registration of a replacement node. In a separate run, the right button covered the initial pointer position. Real gyroscope readings activated it and produced one click after 801 ms of a configured 800 ms dwell. The sensor was released on cleanup. A separate wear test hit all nine targets in order using head movement and one-second dwell, with no extra clicks. This run did not measure long-term drift or temple gestures.
+
+On the tested firmware, returning from full screen to an assistant card can trigger `onShow` again. A card can keep receiving readings after the display sleeps. If the page has an explicit finish action, call `pointer.stop()` there and guard `onShow` against restarting sampling until the user starts a new session.

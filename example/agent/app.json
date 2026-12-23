@@ -1,0 +1,7 @@
+{
+  "agentName":"指针双按钮示例",
+  "agentDesc":"转头激活按钮，单击确认或启用停留点击。",
+  "engine":"*",
+  "pages":["pages/index/index"],
+  "window":{"navigationBarTitleText":"指针示例","viewport":{"width":"device-width"}}
+}

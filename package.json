@@ -1,0 +1,16 @@
+{
+  "name": "rokid-head-pointer",
+  "version": "0.2.1",
+  "private": true,
+  "description": "Dependency-free head tracking, target activation and opt-in dwell clicks for Rokid AIUI Pages",
+  "type": "module",
+  "main": "./head-pointer.js",
+  "exports": "./head-pointer.js",
+  "types": "./head-pointer.d.ts",
+  "files": ["head-pointer.js", "head-pointer.d.ts", "copy-to-agent.mjs", "README.zh-CN.md"],
+  "scripts": {
+    "example": "node copy-to-agent.mjs example/agent --update",
+    "test:desktop": "npm run example && node desktop/dom.cjs && node desktop/ink.cjs",
+    "test": "node --test"
+  }
+}
