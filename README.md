@@ -2,6 +2,8 @@
 
 English · [简体中文](README.zh-CN.md)
 
+Version 0.3.1 and later use the [BSD Zero Clause License (0BSD)](LICENSE). You may use, modify and redistribute the toolkit, including in commercial and closed-source Agents, without an attribution requirement.
+
 Use head rotation to move a cursor on a Rokid AIUI Page. The toolkit reports which target is under the cursor, when it becomes active and when to run an action. Manual confirmation is always available. Dwell clicks are opt-in. The host Page owns the visuals, actions and navigation.
 
 ## Add to an Agent
