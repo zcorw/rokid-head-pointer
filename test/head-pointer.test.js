@@ -3,6 +3,53 @@ import assert from 'node:assert/strict';
 import {createHeadPointer,createHitTest} from '../head-pointer.js';
 
 const targets = [{id:0,x:240,y:176,radius:20},{id:'next',x:290,y:150,width:40,height:60}];
+test('card redisplay releases once, rejects stale events and requires an explicit restart',()=>{
+  const events=[];
+  let starts=0, stops=0;
+  // A host is allowed to reuse the same sensor object across subscriptions.
+  const sensor={
+    addEventListener(k,f){this[k]=f;},
+    removeEventListener(k,f){assert.equal(this[k],f);delete this[k];},
+    start(){starts++;},stop(){stops++;},
+    send(timestamp){Object.assign(this,{x:0,y:0,timestamp});this.reading();}
+  };
+  const p=createHeadPointer({targets,autoClick:true,dwellMs:100,sensorFactory:()=>sensor,
+    onReading:ms=>events.push(ms),onClick:()=>events.push('click')});
+  assert.equal(p.startOnShow(),sensor);
+  sensor.send(0);sensor.send(50);
+  const late=sensor.reading,oldError=sensor.error;
+  assert.equal(p.snapshot().progress,0.5);
+  assert.equal(p.startOnShow(),null); // Some hosts show the card without a hide.
+  assert.equal(p.snapshot().progress,0);
+  assert.equal(p.snapshot().activeId,null);
+  assert.equal(sensor.reading,undefined);
+  assert.equal(sensor.error,undefined);
+  p.stop();
+  assert.equal(p.startOnShow(),null);
+  assert.deepEqual([starts,stops],[1,1]);
+  p.start();
+  sensor.timestamp=100;
+  late();oldError({message:'stale'});
+  assert.deepEqual(events,[0,50]);
+  sensor.send(120);sensor.send(170);sensor.send(220);
+  assert.deepEqual(events,[0,50,120,170,'click',220]);
+  p.destroy();p.destroy();
+  assert.equal(p.startOnShow(),null);
+  assert.deepEqual([starts,stops],[2,2]);
+});
+test('hide before first show and a failed start cannot arm background retries',()=>{
+  let attempts=0;
+  const options={sensorFactory(){attempts++;throw Error('offline');},onError(){}};
+  const p=createHeadPointer(options);
+  p.stop();
+  assert.equal(p.startOnShow(),null);
+  assert.equal(attempts,0);
+  const q=createHeadPointer(options);
+  q.startOnShow();q.startOnShow();
+  assert.equal(attempts,1);
+  q.start();
+  assert.equal(attempts,2);
+});
 function feed(p,from,to,step=50) {
   for(let ms=from; ms<=to; ms+=step) p.sample(ms,0,0);
 }

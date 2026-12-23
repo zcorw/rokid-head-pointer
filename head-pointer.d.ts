@@ -64,6 +64,8 @@ export interface HeadPointer {
   removeTarget(id:TargetId):boolean;
   refreshTargets():void;
   destroy():void;
+  /** Call on every Page show. Only the first show can start. Later shows stop sampling. */
+  startOnShow():GyroscopeLike|null;
   start():GyroscopeLike|null;
   stop():void;
   center():void;

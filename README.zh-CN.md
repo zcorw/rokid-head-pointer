@@ -34,21 +34,39 @@ export default {
       onDeactivate: () => this.setData({ focus: '' }),
       onClick: (id, event) => this.setData({ action: id + '/' + event.source }),
       onFrame: ({ x, y }) => this.setData({ x, y }),
-      onError: error => this.setData({ error: error.message })
+      onError: error => { this.paused = true; this.setData({ error: error.message }); }
     });
   },
   onReady() {
     this.pointer.addTarget('#left', { id: 'left' });
     this.pointer.addTarget('#right', { id: 'right' });
   },
-  onShow() { this.pointer.start(); },
-  onHide() { this.pointer.stop(); },
-  onUnload() { this.pointer.destroy(); },
+  onShow() {
+    this.visible = true;
+    this.paused = !this.pointer.startOnShow();
+  },
+  onHide() { this.visible = false; this.pointer.stop(); },
+  onUnload() { this.visible = false; this.pointer.destroy(); },
   onKeyUp(e) {
-    if (e.code === 'Enter' && this.pointer.confirm() !== null) e.preventDefault();
+    if (e.code === 'Backspace') { this.onHide(); return; }
+    if (!this.visible || e.code !== 'Enter') return;
+    if (this.paused) {
+      e.preventDefault();
+      this.paused = !this.pointer.start();
+      return;
+    }
+    if (this.pointer.confirm() !== null) e.preventDefault();
   }
 };
 ```
+
+### 升级到 0.2.2 后的采样控制
+
+重新运行复制脚本并加上 `--update`，然后将页面 `onShow` 中直接调用的 `start()` 改为 `startOnShow()`。每次 `onLoad` 只创建一个指针，整个页面生命周期都复用它。已有项目只更新库文件，仍在每次显示时调用 `start()`，就仍会主动开启采样。
+
+- 首次显示允许启动。后续显示会停止采样并返回 `null`，即使宿主没有先触发 `onHide`。提前停止或启动失败后也不会自动重试。该方法依据实例的调用顺序工作，无法识别新建的卡片实例。若应用可以直接在卡片中首次加载，请等到用户明确操作后再调用 `start()`。
+- 返回时释放传感器，并让系统继续处理返回键。隐藏页面或完成任务时调用 `stop()`，卸载时调用 `destroy()`。停止会清除高亮和停留进度。单击继续时调用 `start()`，这次按键仅用于恢复。
+- RG-glasses 九点应用实测，第一次返回后卡片保持暂停，再打开全屏也没有重新订阅。单击继续后再次返回，系统再次释放陀螺仪，息屏后没有活动连接。
 
 ## 注册和移除目标
 
@@ -134,5 +152,3 @@ aix pack ./example/agent -o ./dist/example.aix
 部分 Ink 设备可读取尺寸，但没有 `Entity.matches()`。工具包会根据实时属性匹配简单的类名、ID 和标签规则，复杂规则使用页面的 `querySelectorAll()`。已有 Agent 需要重新运行复制脚本更新。
 
 在 RG-glasses 的临时双按钮页面上，预设采样验证了延迟激活、手动确认、移除控件时取消计时和新节点重新注册。另一次测试将右侧按钮移到指针初始位置，使用真实陀螺仪数据激活，设定停留 800 毫秒，实测 801 毫秒点击一次。清理时已释放传感器。另一次九点佩戴测试中，通过头动和一秒停留依次命中全部九个目标，没有多余点击。本轮未测长期漂移或镜腿手势。
-
-在测试固件上，从全屏返回助手卡片会重新显示页面并触发 `onShow`。卡片可能在息屏后继续接收采样。若页面有明确的“结束测试”操作，应主动调用 `pointer.stop()`，并在用户开始新一轮前避免在 `onShow` 中重启采样。

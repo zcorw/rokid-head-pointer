@@ -1,4 +1,4 @@
-// rokid-head-pointer 0.2.1 | Portable ESM for AIUI Pages. No host side effects on import.
+// rokid-head-pointer 0.2.2 | Portable ESM for AIUI Pages. No host side effects on import.
 // The copy helper embeds page-specific position rules for Ink hosts without DOMRect.
 const hpLayouts = {};
 
@@ -172,7 +172,7 @@ export function createHeadPointer(options = {}) {
   let config = hpOptions(hpDefaults,settings);
   let u = 0.5, v = 0.5, previous = null, lastTick = null, entered = null;
   let hoverId = null, activeId = null, locked = false, progress = 0;
-  let sensor = null, detach = null, lastFrame = null;
+  let sensor = null, detach = null, lastFrame = null, canAutoStart = true;
   const x = () => Math.round(left + width*u);
   const y = () => Math.round(top + height*v);
   const clamp = n => Math.max(0, Math.min(1,n));
@@ -431,6 +431,7 @@ export function createHeadPointer(options = {}) {
   }
 
   function stop() {
+    canAutoStart = false;
     const old = sensor, cleanup = detach;
     sensor = detach = null;
     try {
@@ -447,8 +448,18 @@ export function createHeadPointer(options = {}) {
     else throw error;
   }
 
+  // Ink may issue another onShow when moving the same Page to an assistant
+  // card, even without a matching onHide. Only the first show may opt in.
+  function startOnShow() {
+    if (destroyed) return null;
+    if (canAutoStart) return start();
+    stop();
+    return null;
+  }
+
   function start() {
     if (destroyed) throw new Error('Pointer destroyed');
+    canAutoStart = false;
     if (sensor) return sensor;
     try {
       const opts = {frequency:config.frequency};
@@ -456,17 +467,19 @@ export function createHeadPointer(options = {}) {
       const current = sensorFactory ? sensorFactory(opts) : new Gyroscope(opts);
       sensor = current;
       const read = () => {
-        if (sensor === current && current.hasReading !== false) sample(current.timestamp,current.x,current.y);
+        if (detach === cleanup && current.hasReading !== false) sample(current.timestamp,current.x,current.y);
       };
       const error = e => {
-        if (sensor === current) fail(new Error(String(e && (e.message || e.error) || 'Gyroscope error')));
+        if (detach === cleanup) fail(new Error(String(e && (e.message || e.error) || 'Gyroscope error')));
       };
-      detach = () => {
+      // Check subscription identity even if a factory returns the same device.
+      const cleanup = () => {
         if (typeof current.removeEventListener === 'function') {
           current.removeEventListener('reading',read);
           current.removeEventListener('error',error);
         }
       };
+      detach = cleanup;
       current.addEventListener('reading',read);
       current.addEventListener('error',error);
       current.start();
@@ -491,6 +504,6 @@ export function createHeadPointer(options = {}) {
     createHitTest(targets);
     for (const item of targets) addTarget(item);
   }
-  return {start,stop,destroy,sample,move,tick,confirm,center,leave,configure,
+  return {start,startOnShow,stop,destroy,sample,move,tick,confirm,center,leave,configure,
     addTarget,removeTarget,refreshTargets,setTargets,snapshot};
 }

@@ -34,21 +34,39 @@ export default {
       onDeactivate: () => this.setData({ focus: '' }),
       onClick: (id, event) => this.setData({ action: id + '/' + event.source }),
       onFrame: ({ x, y }) => this.setData({ x, y }),
-      onError: error => this.setData({ error: error.message })
+      onError: error => { this.paused = true; this.setData({ error: error.message }); }
     });
   },
   onReady() {
     this.pointer.addTarget('#left', { id: 'left' });
     this.pointer.addTarget('#right', { id: 'right' });
   },
-  onShow() { this.pointer.start(); },
-  onHide() { this.pointer.stop(); },
-  onUnload() { this.pointer.destroy(); },
+  onShow() {
+    this.visible = true;
+    this.paused = !this.pointer.startOnShow();
+  },
+  onHide() { this.visible = false; this.pointer.stop(); },
+  onUnload() { this.visible = false; this.pointer.destroy(); },
   onKeyUp(e) {
-    if (e.code === 'Enter' && this.pointer.confirm() !== null) e.preventDefault();
+    if (e.code === 'Backspace') { this.onHide(); return; }
+    if (!this.visible || e.code !== 'Enter') return;
+    if (this.paused) {
+      e.preventDefault();
+      this.paused = !this.pointer.start();
+      return;
+    }
+    if (this.pointer.confirm() !== null) e.preventDefault();
   }
 };
 ```
+
+### Sampling when upgrading to 0.2.2
+
+Run the copy helper again with `--update` and change the direct `start()` in `onShow` to `startOnShow()`. Create the pointer once in `onLoad` and reuse it for the lifetime of that Page. Updating the module alone leaves any unconditional `start()` calls in the host app in effect.
+
+- The first show can start the sensor. Subsequent shows stop sampling and return `null`, even when the host skips `onHide`. Stopping early or failing to start also prevents automatic retries. This guard tracks calls per instance. It cannot recognize a newly created card instance. If your app can launch directly as a card, wait for an explicit user action before calling `start()`.
+- Release on Back and let the system process the key. Call `stop()` on hide or task completion and `destroy()` on unload. Stopping clears focus and dwell progress. Use `start()` for an explicit resume, consuming that key without confirming a target.
+- In a nine-target test on RG-glasses, the card stayed paused on Back and reopening full screen did not resubscribe. After an explicit resume, a second Back released the gyroscope again. No active connection remained after display sleep.
 
 ## Register and release targets
 
@@ -134,5 +152,3 @@ With Chrome installed, run `npm install --no-save --package-lock=false playwrigh
 Some Ink devices expose dimensions but lack `Entity.matches()`. For these devices the toolkit matches simple class, ID and tag rules from live attributes and uses the page’s `querySelectorAll()` for complex rules. Run the copy helper again to update existing Agents.
 
 A temporary two-button page on RG-glasses used scripted samples to verify delayed activation, manual confirmation, cancellation during removal and explicit registration of a replacement node. In a separate run, the right button covered the initial pointer position. Real gyroscope readings activated it and produced one click after 801 ms of a configured 800 ms dwell. The sensor was released on cleanup. A separate wear test hit all nine targets in order using head movement and one-second dwell, with no extra clicks. This run did not measure long-term drift or temple gestures.
-
-On the tested firmware, returning from full screen to an assistant card can trigger `onShow` again. A card can keep receiving readings after the display sleeps. If the page has an explicit finish action, call `pointer.stop()` there and guard `onShow` against restarting sampling until the user starts a new session.
