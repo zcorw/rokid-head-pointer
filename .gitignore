@@ -1,0 +1,5 @@
+node_modules/
+dist/
+*.tgz
+example/agent/.aix/
+example/agent/lib/head-pointer.js
