@@ -6,13 +6,29 @@ Use head rotation to move a cursor on a Rokid AIUI Page. The toolkit reports whi
 
 ## Add to an Agent
 
-Clone this repository as `rokid-head-pointer` next to your Agent project. Run the following in a project with an `agent/app.json` file. If your current directory contains `app.json`, use `.` instead of `.\agent`. Only one dependency-free ES module is copied into the AIUI package.
+Use Node.js 22 or later for the CLI. From the root of an npm project containing `agent/app.json`, install the toolkit and initialize it. The official AIX CLI must be on PATH or installed in the project to pack an Agent.
 
-```powershell
-node ../rokid-head-pointer/copy-to-agent.mjs .\agent
+```sh
+npm install -D rokid-head-pointer
+npx rokid-head-pointer init
+npx rokid-head-pointer check
+npm run build
 ```
 
-For updates, review local changes to the copy before appending `--update`. The helper skips identical files and refuses to replace unrelated files. Run the helper again after changing positioning rules. A direct copy of [head-pointer.js](head-pointer.js) works for manual regions, DOM geometry and inline Ink positioning only. For Node or bundler projects, the local package exports the same functions with [TypeScript declarations](head-pointer.d.ts).
+Only `agent/lib/head-pointer.js` is generated inside the Agent. The module has no runtime dependencies. Add your event handlers and pointer visuals as shown below. The CLI leaves your page code and markup untouched.
+
+| Command | Effect |
+| --- | --- |
+| `init [agent-dir]` | Generate the module, remember the path in `package.json` under `rokidHeadPointer.agentDir`, and append `rokid-head-pointer sync` to `prebuild` once. Keep the existing build or add an AIX pack command targeting `dist/agent.aix`. |
+| `sync [agent-dir]` | Rebuild the module using the installed version and page positioning rules. Run manually if your build skips npm lifecycle hooks. |
+| `check [agent-dir]` | Read-only check of the generated file, dependency and build hooks. Exits nonzero on missing, stale or inconsistent integration. It does not replace `aix check`. |
+| `--version`, `--help` | Show the installed version or usage. |
+
+The CLI looks for `agent/app.json` or `app.json` in the working directory. For a different layout, run `npx rokid-head-pointer init ./apps/glasses` from the project root. Configure one Agent per npm project. Keep its path inside the project. If running `init` without an installed dependency, follow it with `npm install` to install dependencies and refresh the lockfile. Review the changes to `package.json` and commit your lockfile.
+
+**Upgrades.** Run `npm install -D rokid-head-pointer@latest` and `npx rokid-head-pointer sync`. Newly generated modules include an integrity stamp. Automatic sync refuses edited or older unstamped copies. Back up and review any edits before running `npx rokid-head-pointer init --update` to migrate a previous integration or `npx rokid-head-pointer sync --update` to replace an edited toolkit file. Even with this option the CLI refuses unrelated files.
+
+**Manual integration.** A checkout still supports `node ../rokid-head-pointer/copy-to-agent.mjs ./agent` and its explicit `--update` flag. This command does not change npm scripts. A direct copy of [head-pointer.js](head-pointer.js) supports manual regions, DOM geometry and inline Ink positioning only. Bundlers can import from `rokid-head-pointer` with [TypeScript declarations](head-pointer.d.ts).
 
 ### Page wiring
 
