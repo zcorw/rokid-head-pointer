@@ -46,6 +46,9 @@ files[main]=files[main].replace("data: {","data: {show:true,").replace('root:thi
             }
             walk.destroy();
             console.log('PROBE walking',JSON.stringify(hits));
+            p.setMode('A');
+            const initial=p.snapshot();
+            console.log('PROBE modes',initial.mode,initial.effectiveGain,p.cycleMode(),p.cycleMode(),p.cycleMode());
             this.onKeyUp({code:'Backspace'});
             this.onHide();this.onShow();
             console.log('PROBE card',this.paused,JSON.stringify(p.snapshot()));
@@ -82,6 +85,7 @@ let logs=[];
  await p.screenshot({path:'dist/ink-test.png'});
  const output=logs.join('\n');
  if(!output.includes('PROBE walking [[5,1770]]')) throw Error('Unexpected walking dwell result');
+ if(!output.includes('PROBE modes A 0.6 B C A')) throw Error('Unexpected Ink mode sequence');
  for(const signal of ['PROBE manual','"activeId":"left"','"activeId":"right"','PROBE removed','PROBE replacement','PROBE dwell 自动点击右侧','PROBE done']) if(!output.includes(signal)) throw Error('Missing '+signal);
  for(const label of ['removed','replacement','card true']) if(!logs.some(line=>line.includes('PROBE '+label)&&line.includes('"hoverId":null')&&line.includes('"progress":0')))throw Error(label);
  const lifecycle=output.match(/PROBE (?:sensor (?:start|stop)|card true)/g);

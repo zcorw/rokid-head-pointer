@@ -1,4 +1,4 @@
-// rokid-head-pointer 0.3.1 | Portable ESM for AIUI Pages. No host side effects on import.
+// rokid-head-pointer 0.4.0-preview.1 | Portable ESM for AIUI Pages. No host side effects on import.
 // SPDX-License-Identifier: 0BSD
 // The copy helper embeds page-specific position rules for Ink hosts without DOMRect.
 const hpLayouts = {};
@@ -102,6 +102,14 @@ function hpListen(owner,dispose) {
   }
   return () => {};
 }
+// The three nine-point lab profiles change only base gain and the two filters.
+const hpModes = {
+  A: {gain:0.6, walkingMode:true, adaptiveDamping:false},
+  B: {gain:1, walkingMode:false, adaptiveDamping:true},
+  C: {gain:1, walkingMode:true, adaptiveDamping:true}
+};
+const hpModeOrder = ['A','B','C'];
+
 const hpDefaults = {
   autoClick: false, dwellMs: 1000, activationDelayMs: 0,
   gain: 1, horizontalGain: 1.5, verticalGain: 2, deadZone: 0.015,
@@ -117,9 +125,11 @@ function hpPositive(n, name, zero = false) {
 
 function hpOptions(current, patch) {
   for (const key of Object.keys(patch)) {
-    if (!Object.prototype.hasOwnProperty.call(hpDefaults, key)) throw new TypeError('Unknown setting: ' + key);
+    if (key !== 'mode' && !Object.prototype.hasOwnProperty.call(hpDefaults, key)) throw new TypeError('Unknown setting: ' + key);
   }
-  const next = { ...current, ...patch };
+  const selected = Object.prototype.hasOwnProperty.call(patch,'mode');
+  if (selected && !hpModeOrder.includes(patch.mode)) throw new TypeError('Expected mode A, B or C');
+  const next = { ...current, ...(selected ? hpModes[patch.mode] : {}), ...patch };
   if (typeof next.adaptiveDamping !== 'boolean') throw new TypeError('adaptiveDamping must be boolean');
   if ('damping' in patch) {
     const d = patch.damping;
@@ -140,6 +150,11 @@ function hpOptions(current, patch) {
   }
   hpPositive(next.activationDelayMs,'activationDelayMs',true);
   hpPositive(next.deadZone,'deadZone',true);
+  // Derive the label after explicit overrides, including legacy configure() calls.
+  next.mode = hpModeOrder.find(key=>{
+    const m = hpModes[key];
+    return m.gain === next.gain && m.walkingMode === next.walkingMode && m.adaptiveDamping === next.adaptiveDamping;
+  }) || null;
   return next;
 }
 
@@ -210,7 +225,7 @@ export function createHeadPointer(options = {}) {
 
   function snapshot() {
     return {x:x(), y:y(), hoverId, activeId, progress, gain:config.gain, dwellPaused:pausedAt !== null,
-      effectiveGain:config.gain*factor, motionState};
+      mode:config.mode, effectiveGain:config.gain*factor, motionState};
   }
 
   function publish() {
@@ -220,7 +235,7 @@ export function createHeadPointer(options = {}) {
         s.hoverId === lastFrame.hoverId && s.activeId === lastFrame.activeId &&
         s.progress === lastFrame.progress && s.gain === lastFrame.gain &&
         s.dwellPaused === lastFrame.dwellPaused && s.effectiveGain === lastFrame.effectiveGain &&
-        s.motionState === lastFrame.motionState) return;
+        s.motionState === lastFrame.motionState && s.mode === lastFrame.mode) return;
     lastFrame = s;
     onFrame(s);
   }
@@ -420,8 +435,9 @@ export function createHeadPointer(options = {}) {
       .some(k=>config[k] !== next[k]);
     const dampingChanged = config.adaptiveDamping !== next.adaptiveDamping ||
       (next.adaptiveDamping && Object.keys(next.damping).some(k=>config.damping[k] !== next.damping[k]));
+    const modeChanged = config.mode !== next.mode;
     config = next;
-    if (walkingChanged || dampingChanged) {
+    if (walkingChanged || dampingChanged || modeChanged) {
       resetMotion();
       rawV = v;
       previous = lastTick = null;
@@ -435,6 +451,16 @@ export function createHeadPointer(options = {}) {
       deactivate(old);
     }
     publish();
+  }
+
+  function setMode(mode) {
+    configure({mode});
+    return mode;
+  }
+
+  function cycleMode() {
+    const i = hpModeOrder.indexOf(config.mode);
+    return setMode(hpModeOrder[(i+1)%hpModeOrder.length]);
   }
 
   function setTargets(list) {
@@ -660,5 +686,5 @@ export function createHeadPointer(options = {}) {
     for (const item of targets) addTarget(item);
   }
   return {start,startOnShow,stop,destroy,sample,move,tick,confirm,center,leave,configure,
-    addTarget,removeTarget,refreshTargets,setTargets,snapshot};
+    addTarget,removeTarget,refreshTargets,setTargets,setMode,cycleMode,snapshot};
 }

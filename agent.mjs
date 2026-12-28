@@ -89,7 +89,7 @@ export async function generate(root, {check=false, update=false, sync=false}={})
   if (entry && (!entry.isFile() || entry.nlink > 1)) throw new Error('Refusing linked or non-file output: '+file);
   const old = entry && (await readFile(file,'utf8')).replace(/\r\n/g,'\n');
   if (old === source) return file;
-  if (entry && !/^\/\/ rokid-head-pointer \d+\.\d+\.\d+ \| Portable ESM for AIUI Pages\./.test(old)) {
+  if (entry && !/^\/\/ rokid-head-pointer \d+\.\d+\.\d+(?:-preview\.\d+)? \| Portable ESM for AIUI Pages\./.test(old)) {
     throw new Error('Refusing to overwrite unrelated file: '+file);
   }
   if (entry && !update && !(sync && untouched(old))) {
