@@ -106,7 +106,9 @@ const hpDefaults = {
   autoClick: false, dwellMs: 1000, activationDelayMs: 0,
   gain: 1, horizontalGain: 1.5, verticalGain: 2, deadZone: 0.015,
   maxGapMs: 100, frequency: 60,
-  walkingMode: false, verticalSmoothingMs: 90, dwellGraceMs: 150, dwellMarginPx: 12
+  walkingMode: false, verticalSmoothingMs: 90, dwellGraceMs: 150, dwellMarginPx: 12,
+  adaptiveDamping: false,
+  damping: {maxGain:1, aimGain:0.3, minGain:0.1, analysisWindowMs:300, engageMs:200, releaseMs:50}
 };
 
 function hpPositive(n, name, zero = false) {
@@ -118,6 +120,18 @@ function hpOptions(current, patch) {
     if (!Object.prototype.hasOwnProperty.call(hpDefaults, key)) throw new TypeError('Unknown setting: ' + key);
   }
   const next = { ...current, ...patch };
+  if (typeof next.adaptiveDamping !== 'boolean') throw new TypeError('adaptiveDamping must be boolean');
+  if ('damping' in patch) {
+    const d = patch.damping;
+    if (!d || typeof d !== 'object' || Array.isArray(d)) throw new TypeError('Expected damping settings');
+    for (const key of Object.keys(d)) {
+      if (!Object.prototype.hasOwnProperty.call(hpDefaults.damping,key)) throw new TypeError('Unknown damping setting: '+key);
+      hpPositive(d[key],key);
+    }
+    const merged = {...current.damping,...d};
+    if (merged.minGain > merged.aimGain || merged.aimGain > merged.maxGain) throw new RangeError('Expected minGain <= aimGain <= maxGain');
+    next.damping = merged;
+  }
   if (typeof next.autoClick !== 'boolean') throw new TypeError('autoClick must be boolean');
   if (typeof next.walkingMode !== 'boolean') throw new TypeError('walkingMode must be boolean');
   for (const key of ['verticalSmoothingMs','dwellGraceMs','dwellMarginPx']) hpPositive(next[key],key,true);
@@ -187,12 +201,16 @@ export function createHeadPointer(options = {}) {
   let rawV = v, pausedAt = null, contactX = 0, contactY = 0;
   let hoverId = null, activeId = null, locked = false, progress = 0;
   let sensor = null, detach = null, lastFrame = null, canAutoStart = true;
+  const motion = [];
+  let factor, motionState, trackingSince;
+  resetMotion();
   const x = () => Math.round(left + width*u);
   const y = () => Math.round(top + height*v);
   const clamp = n => Math.max(0, Math.min(1,n));
 
   function snapshot() {
-    return {x:x(), y:y(), hoverId, activeId, progress, gain:config.gain, dwellPaused:pausedAt !== null};
+    return {x:x(), y:y(), hoverId, activeId, progress, gain:config.gain, dwellPaused:pausedAt !== null,
+      effectiveGain:config.gain*factor, motionState};
   }
 
   function publish() {
@@ -201,7 +219,8 @@ export function createHeadPointer(options = {}) {
     if (lastFrame && s.x === lastFrame.x && s.y === lastFrame.y &&
         s.hoverId === lastFrame.hoverId && s.activeId === lastFrame.activeId &&
         s.progress === lastFrame.progress && s.gain === lastFrame.gain &&
-        s.dwellPaused === lastFrame.dwellPaused) return;
+        s.dwellPaused === lastFrame.dwellPaused && s.effectiveGain === lastFrame.effectiveGain &&
+        s.motionState === lastFrame.motionState) return;
     lastFrame = s;
     onFrame(s);
   }
@@ -220,6 +239,7 @@ export function createHeadPointer(options = {}) {
 
   function transition(id) {
     if (id === hoverId) return;
+    trackingSince = null;
     pausedAt = null;
     const old = hoverId, active = activeId;
     hoverId = id;
@@ -375,12 +395,14 @@ export function createHeadPointer(options = {}) {
 
   function leave() {
     transition(null);
+    resetMotion();
     rawV = v;
     lastTick = previous = null;
     publish();
   }
 
   function center() {
+    resetMotion();
     u = v = rawV = 0.5;
     pausedAt = null;
     lastTick = previous = null;
@@ -396,8 +418,11 @@ export function createHeadPointer(options = {}) {
     const resetTimer = config.autoClick !== next.autoClick || config.dwellMs !== next.dwellMs;
     const walkingChanged = ['walkingMode','verticalSmoothingMs','dwellGraceMs','dwellMarginPx']
       .some(k=>config[k] !== next[k]);
+    const dampingChanged = config.adaptiveDamping !== next.adaptiveDamping ||
+      (next.adaptiveDamping && Object.keys(next.damping).some(k=>config.damping[k] !== next.damping[k]));
     config = next;
-    if (walkingChanged) {
+    if (walkingChanged || dampingChanged) {
+      resetMotion();
       rawV = v;
       previous = lastTick = null;
       if (pausedAt !== null) transition(null);
@@ -420,13 +445,69 @@ export function createHeadPointer(options = {}) {
     for (const item of list) addTarget(item);
   }
 
+  function resetMotion() {
+    motion.length = 0;
+    trackingSince = null;
+    factor = config.adaptiveDamping ? config.damping.maxGain : 1;
+    motionState = config.adaptiveDamping ? 'moving' : 'fixed';
+  }
+
+  // Compare raw angular travel (radians) over time, before applying any gain.
+  // Split the last third from the rest to distinguish braking from steady motion.
+  function adapt(ms,dt,pitch,yaw) {
+    const d = config.damping, windowMs = d.analysisWindowMs;
+    const speed = Math.hypot(pitch,yaw);
+    motion.push({start:ms-dt,end:ms,pitch,yaw,speed});
+    const start = ms-windowMs, split = ms-windowMs/3;
+    while (motion.length > 1 && motion[0].end <= start) motion.shift();
+    let dx=0, dy=0, travel=0, recent=0, yawMs=0, pitchMs=0;
+    for (const s of motion) {
+      const from = Math.max(s.start,start), span = s.end-from;
+      dx += span*s.yaw;
+      dy += span*s.pitch;
+      travel += span*s.speed;
+      recent += Math.max(0,s.end-Math.max(from,split))*s.speed;
+      yawMs += span*Math.sign(s.yaw);
+      pitchMs += span*Math.sign(s.pitch);
+    }
+    const duration = ms-Math.max(start,motion[0].start);
+    const net = Math.hypot(dx,dy); // milliradians
+    const braking = duration >= windowMs*0.8 && travel > 0 &&
+      recent/(windowMs/3) < 0.55*(travel-recent)/(duration-windowMs/3);
+    // A fast turn releases immediately. Sustained slow movement must also
+    // escape, but a short half-cycle of vertical bob should not unlock aim.
+    // Test each axis independently so vertical oscillation cannot mask a slow pan.
+    // A half-cycle can span the entire window but will brake near its crest.
+    const directed = (Math.abs(yawMs) >= windowMs*0.99 && Math.abs(yaw)*windowMs >= 0.65*Math.abs(dx)) ||
+      (Math.abs(pitchMs) >= windowMs*0.99 && Math.abs(pitch)*windowMs >= 0.65*Math.abs(dy));
+    const turning = speed >= 1.5 || (!braking && (directed || (net >= 220 && net > 0.9*travel)));
+    if (turning || hoverId === null) trackingSince = null;
+    let desired = d.maxGain;
+    motionState = 'moving';
+    if (!turning && hoverId !== null) {
+      if (trackingSince === null) trackingSince = ms-dt;
+      const settled = activeId !== null && ms-trackingSince >= d.engageMs;
+      desired = settled ? d.minGain : d.aimGain;
+      motionState = settled ? 'steady' : 'aiming';
+    } else if (!turning && braking) {
+      desired = Math.max(d.aimGain,0.6*d.maxGain);
+      motionState = 'slowing';
+    }
+    // Reach about 95% of the requested change over the configured interval.
+    const interval = desired < factor ? d.engageMs : d.releaseMs;
+    factor += (desired-factor)*(1-Math.exp(-3*dt/interval));
+    if (Math.abs(desired-factor) < 0.0001) factor = desired;
+  }
+
   // Motion and clock can be driven separately by a replay or a desktop simulator.
   function integrate(ms,pitch,yaw) {
     if (![ms,pitch,yaw].every(Number.isFinite) || (previous !== null && ms <= previous)) return false;
     const dt = previous === null ? 0 : ms - previous;
     previous = ms;
     if (dt > 0 && dt <= config.maxGapMs) {
-      const k = dt * config.gain / 1000;
+      if (config.adaptiveDamping) adapt(ms,dt,Math.abs(pitch)>config.deadZone ? pitch : 0,
+        Math.abs(yaw)>config.deadZone ? yaw : 0);
+      const k = dt * config.gain * factor / 1000;
       if (Math.abs(yaw) > config.deadZone) u = clamp(u - config.horizontalGain*yaw*k);
       if (Math.abs(pitch) > config.deadZone) rawV = clamp(rawV - config.verticalGain*pitch*k);
       const tau = config.walkingMode ? config.verticalSmoothingMs : 0;
@@ -437,6 +518,7 @@ export function createHeadPointer(options = {}) {
       if (!tau || catchUp === 1) v = rawV;
       else v += delta * (1-Math.exp(-dt/(tau*(1-catchUp))));
     } else {
+      resetMotion();
       rawV = v;
     }
     return true;

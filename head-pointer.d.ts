@@ -18,6 +18,16 @@ export interface MeasuredTarget extends TargetHandlers {
 export type Registration = (Target & TargetHandlers)
   | (MeasuredTarget & {selector:string;id?:TargetId})
   | (MeasuredTarget & {element:object;id:TargetId});
+export interface DampingSettings {
+  /** Multipliers of gain, ordered minGain <= aimGain <= maxGain. */
+  minGain?:number;
+  aimGain?:number;
+  maxGain?:number;
+  analysisWindowMs?:number;
+  engageMs?:number;
+  releaseMs?:number;
+}
+export type MotionState = 'fixed'|'moving'|'slowing'|'aiming'|'steady';
 export interface Settings {
   /** Default false. Manual confirmation stays available. */
   autoClick?: boolean;
@@ -32,6 +42,9 @@ export interface Settings {
   maxGapMs?: number;
   /** Smooth pitch and tolerate brief exits. Disabled by default. */
   walkingMode?: boolean;
+  /** Analyze unscaled head motion. Disabled by default. */
+  adaptiveDamping?:boolean;
+  damping?:DampingSettings;
   /** Vertical low-pass time constant in ms (90). Zero disables filtering. */
   verticalSmoothingMs?: number;
   /** Maximum interruption since the last reliable hit in ms (150). */
@@ -43,6 +56,7 @@ export interface Settings {
 export interface PointerState {
   x:number; y:number; hoverId:TargetId|null; activeId:TargetId|null;
   progress:number; gain:number; dwellPaused:boolean;
+  effectiveGain:number; motionState:MotionState;
 }
 export interface ClickEvent {
   source:'manual'|'dwell'; elapsedMs:number; x:number; y:number;

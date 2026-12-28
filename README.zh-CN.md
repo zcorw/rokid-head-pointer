@@ -153,13 +153,33 @@ this.pointer.configure({
 
 默认参数是针对 480 × 352 测试页的起点。转头迟滞时可缩短平滑时间，按钮密集时可缩小容差或缩短宽限。用半径 26 px 的目标、上下各 34 px 的 2 Hz 纵向摆动，在 100 Hz 下模拟 4 秒，指针峰峰值从 68 px 降至 48 px。原模式未点击，行走模式在 1770 毫秒时累计有效停留 1000 毫秒并点击一次。运行 `node --test test/walking.test.js` 可复现。实际佩戴效果仍需验证。
 
+## 自适应阻尼（源码预览）
+
+默认关闭，npm 0.3.1 尚未包含此功能。请使用当前源码的复制脚本。阻尼和行走模式可以独立开关。
+
+```js
+this.pointer.configure({
+  adaptiveDamping: true,
+  damping: {
+    maxGain: 1, aimGain: 0.3, minGain: 0.1,
+    analysisWindowMs: 300, engageMs: 200, releaseMs: 50
+  }
+});
+```
+
+以上为默认参数，初始化时也可传入。更新部分阻尼参数会保留其余设置。各值须为正数，并满足 `minGain <= aimGain <= maxGain`。三个倍率均与基础灵敏度 `gain` 相乘。通过 `snapshot()` 或 `onFrame` 读取实际灵敏度 `effectiveGain` 和状态 `motionState`，坐标不变时也会更新。
+
+算法使用尚未乘以灵敏度的角速度，比较时间窗口前后两段的角位移。状态包括 `fixed`（阻尼关闭）、`moving`（移动）、`slowing`（目标外减速）、`aiming`（瞄准目标）、`steady`（已在激活目标上稳定停留）。快速转头或持续朝同一方向移动可解除阻尼。两个响应时间表示完成约 95% 的灵敏度变化所需的毫秒数。回中、停止采样或采样中断会清除运动历史。切换阻尼设置会重置停留进度。
+
+对比时可依次使用 0.6 倍行走模式、1 倍基础灵敏度的纯阻尼模式和 1 倍基础灵敏度的组合模式。自动点击通过 `autoClick` 单独开启。组合模式在阻尼生效后分别检查纵向平滑前后的位置。运行 `node --test test/damping.test.js` 回放模拟输入。缓慢转头和周期性摆动可能相似，误触和脱离延迟仍需真机验证。
+
 ## 坐标和回调
 
 - `bounds` 默认为 `{ left: 0, top: 0, width: 480, height: 352 }`。宽高表示移动跨度。坐标四舍五入到逻辑像素，两端均可到达。若要求整个指针始终可见，按指针半径向内缩小边界。
 - 圆形用圆心坐标，包含圆周。矩形用左上角坐标，排除右边界和下边界。重叠时按数组顺序取第一个。ID 为不重复的非空字符串或有限数字，支持 0。未命中返回 `null`。
 - 自定义 `hitTest(x,y)` 返回 ID 或 null，在已注册区域都未命中时调用。`createHitTest(targets)` 可生成可复用的命中检测函数。
 - `onHoverChange(id, previous)` 即时报告进入、切换和离开。`onActivate(id)` 与 `onDeactivate(id)` 通知激活和失活。`onClick(id,{source,elapsedMs,x,y})` 区分 `manual` 手动点击与 `dwell` 停留点击。计时值不含激活前的等待。
-- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain, dwellPaused`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
+- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain, effectiveGain, motionState, dwellPaused`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
 - `start()` 订阅宿主陀螺仪，`stop()` 释放并清空焦点，`center()` 回中，`leave()` 清除本次指向状态，`confirm()` 返回点击的 ID 或 null。用 `onError` 处理无传感器或启动失败。
 - `configure()` 支持上述时间设置和 `gain`（1）、`horizontalGain`（1.5）、`verticalGain`（2）、`deadZone`（0.015 rad/s）和 `frequency`（请求 60 Hz，停止后修改）。绕 X 轴旋转控制纵向，绕 Y 轴旋转控制横向，两个方向均取负。相对跟随可能出现漂移。
 
