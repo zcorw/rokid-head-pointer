@@ -28,7 +28,11 @@ export interface DampingSettings {
   releaseMs?:number;
 }
 export type MotionState = 'fixed'|'moving'|'slowing'|'aiming'|'steady';
+/** A = walking at 0.6x, B = adaptive at 1x, C = both at 1x. */
+export type PointerMode = 'A'|'B'|'C';
 export interface Settings {
+  /** Optional preset. Explicit gain and filter flags override the preset. */
+  mode?:PointerMode;
   /** Default false. Manual confirmation stays available. */
   autoClick?: boolean;
   /** Time after activation before one automatic click. Default 1000. */
@@ -54,6 +58,8 @@ export interface Settings {
   frequency?: number;
 }
 export interface PointerState {
+  /** null when the base gain and filter flags do not match any preset. */
+  mode:PointerMode|null;
   x:number; y:number; hoverId:TargetId|null; activeId:TargetId|null;
   progress:number; gain:number; dwellPaused:boolean;
   effectiveGain:number; motionState:MotionState;
@@ -93,6 +99,10 @@ export interface HeadPointer {
   center():void;
   leave():void;
   configure(patch:Settings):void;
+  /** Keep position and subscriptions, restarting pending dwell on a change. */
+  setMode(mode:PointerMode):PointerMode;
+  /** Cycle A -> B -> C -> A. Custom or default settings start at A. */
+  cycleMode():PointerMode;
   setTargets(targets:readonly Target[]):void;
   snapshot():PointerState;
   confirm():TargetId|null;

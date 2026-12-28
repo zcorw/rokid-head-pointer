@@ -1,6 +1,6 @@
 {
   "name": "rokid-head-pointer",
-  "version": "0.3.1",
+  "version": "0.4.0-preview.1",
   "license": "0BSD",
   "repository": {"type":"git","url":"git+https://github.com/zcorw/rokid-head-pointer.git"},
   "homepage": "https://github.com/zcorw/rokid-head-pointer#readme",

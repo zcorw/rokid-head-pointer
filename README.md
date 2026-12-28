@@ -6,6 +6,36 @@ Version 0.3.1 and later use the [BSD Zero Clause License (0BSD)](LICENSE). You m
 
 Use head rotation to move a cursor on a Rokid AIUI Page. The toolkit reports which target is under the cursor, when it becomes active and when to run an action. Manual confirmation is always available. Dwell clicks are opt-in. The host Page owns the visuals, actions and navigation.
 
+## Try the three pointer modes
+
+For the local preview, copy `rokid-head-pointer-0.4.0-preview.1.tgz` to your project root and run the following commands. You can also build the archive with `npm pack` from this checkout. The published 0.3.1 package lacks these APIs.
+
+```sh
+npm install -D ./rokid-head-pointer-0.4.0-preview.1.tgz
+npx rokid-head-pointer init
+npx rokid-head-pointer check
+```
+
+| Mode | Base gain | Walking filter and dwell tolerance | Adaptive damping |
+| --- | --- | --- | --- |
+| A · Walking | 0.60× | On | Off |
+| B · Adaptive | 1.00× | Off | On |
+| C · Combined | 1.00× | On | On |
+
+```js
+// At Page initialization
+this.pointer = createHeadPointer({mode:'A', autoClick:true, dwellMs:1000});
+// In the Page's own mode button or gesture handler
+const mode = this.pointer.cycleMode(); // B, C, A, ...
+this.setData({mode});
+```
+
+Use `pointer.setMode('C')` for direct selection or `pointer.configure({mode:'B', dwellMs:1200})` to also adjust timing. Read `mode`, `motionState` and `effectiveGain` from `snapshot()` or `onFrame`. The Page chooses the control and whether to save the selection. The two-button example already uses ArrowDown to toggle auto-click.
+
+Omit `mode` to keep the previous defaults. The mode label follows the combination of `gain`, `walkingMode` and `adaptiveDamping`. Explicit options override the preset. An unmatched combination yields `null`, and cycling starts at A. Tuning values such as smoothing time and damping limits survive switches.
+
+Changing modes keeps the position, registered targets, sensor subscription and click settings. It clears motion history and pending dwell. A target already clicked stays locked until exit. Selecting the same mode leaves progress intact.
+
 ## Add to an Agent
 
 Use Node.js 22 or later for the CLI. From the root of an npm project containing `agent/app.json`, install the toolkit and initialize it. The official AIX CLI must be on PATH or installed in the project to pack an Agent.
@@ -136,7 +166,7 @@ The first valid sample can start timing at the center. Changing targets, exiting
 
 ## Walking mode (opt in)
 
-This feature is available in the source checkout. The published npm 0.3.1 package does not include it. Test using this checkout’s copy helper and avoid replacing the generated module with an older prebuild hook.
+Use the preview above or the copy helper from this checkout. Avoid replacing the generated module with an older prebuild hook.
 
 ```js
 this.pointer.configure({
@@ -155,7 +185,7 @@ Tune on the intended device. Lower smoothing if turns feel delayed. Reduce the m
 
 ## Adaptive damping (source preview)
 
-Disabled by default and not included in npm 0.3.1. Use the copy script in this checkout. Damping and walking mode work independently.
+Disabled by default. Damping and walking mode work independently.
 
 ```js
 this.pointer.configure({
@@ -167,7 +197,7 @@ this.pointer.configure({
 });
 ```
 
-These defaults are also valid at creation. Partial updates preserve other damping settings. Use positive numbers with `minGain <= aimGain <= maxGain`. These values multiply the base `gain`. Read `effectiveGain` and `motionState` from `snapshot()` or `onFrame`, even when the coordinates stay still.
+These damping parameters are also valid at creation. Partial updates preserve other damping settings. Use positive numbers with `minGain <= aimGain <= maxGain`. These values multiply the base `gain`. Read `effectiveGain` and `motionState` from `snapshot()` or `onFrame`, even when the coordinates stay still.
 
 The tracker compares recent angular travel with the earlier part of the window before applying gain. States are `fixed` (disabled), `moving` (normal travel), `slowing` (braking outside targets), `aiming` (over a target) and `steady` (settled on an active target). A fast turn or sustained directional movement releases damping. The two response times approximate 95% of a gain change. Centering, stopping or a sensor gap clears motion history. Switching damping settings resets dwell progress.
 
@@ -179,7 +209,7 @@ For a comparison, use walking mode at gain 0.6, damping alone at gain 1, then bo
 - Circles use center coordinates and include the radius. Rectangles start at the top left and exclude the right and bottom edges. The first matching target wins. IDs are unique nonempty strings or finite numbers, including 0. A miss returns `null`.
 - A custom `hitTest(x,y)` returns an ID or null and is consulted after dynamic targets. `createHitTest(targets)` builds a reusable resolver.
 - `onHoverChange(id, previous)` reports entry, switching and exit immediately. `onActivate(id)` and `onDeactivate(id)` indicate delayed focus and loss of focus. `onClick(id,{source,elapsedMs,x,y})` reports `manual` or `dwell`. The elapsed value excludes activation delay.
-- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain, effectiveGain, motionState, dwellPaused`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
+- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, mode, gain, effectiveGain, motionState, dwellPaused`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
 - `start()` subscribes to the host Gyroscope, `stop()` detaches and clears focus, `center()` recenters, `leave()` clears the current visit and `confirm()` returns the clicked ID or null. Supply `onError` to handle unavailable sensors and startup failures.
 - `configure()` accepts the timing settings and `gain` (1), `horizontalGain` (1.5), `verticalGain` (2), `deadZone` (0.015 rad/s) and `frequency` (60 Hz requested, change while stopped). X-axis rotation drives vertical movement and Y-axis rotation drives horizontal movement. Both are inverted. Relative tracking can drift.
 

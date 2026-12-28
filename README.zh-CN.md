@@ -6,6 +6,36 @@
 
 在 Rokid AIUI 页面内转头移动指针。工具包负责判断指向哪个控件、何时激活、何时触发点击。默认只支持手动确认，可以按需开启停留自动点击。页面负责绘制指针、显示高亮、执行操作和导航。
 
+## 试用三种指针模式
+
+将本地预览包 `rokid-head-pointer-0.4.0-preview.1.tgz` 复制到项目根目录后执行以下命令。也可在当前源码目录运行 `npm pack` 生成安装包。npm 已发布的 0.3.1 版尚未包含这些接口。
+
+```sh
+npm install -D ./rokid-head-pointer-0.4.0-preview.1.tgz
+npx rokid-head-pointer init
+npx rokid-head-pointer check
+```
+
+| 模式 | 基础灵敏度 | 行走防抖和停留容错 | 自适应阻尼 |
+| --- | --- | --- | --- |
+| A 行走 | 0.60× | 开 | 关 |
+| B 阻尼 | 1.00× | 关 | 开 |
+| C 组合 | 1.00× | 开 | 开 |
+
+```js
+// 页面初始化
+this.pointer = createHeadPointer({mode:'A', autoClick:true, dwellMs:1000});
+// 在页面自己的模式按钮或手势处理函数中调用
+const mode = this.pointer.cycleMode(); // B、C、A，依次循环
+this.setData({mode});
+```
+
+用 `pointer.setMode('C')` 直接选择，也可通过 `pointer.configure({mode:'B', dwellMs:1200})` 同时调整停留时间。从 `snapshot()` 或 `onFrame` 读取当前模式 `mode`、运动状态 `motionState` 和实际灵敏度 `effectiveGain`。由页面决定切换方式和是否保存选择。双按钮示例中的下滑手势已用于开关自动点击。
+
+省略 `mode` 时沿用原有默认设置。模式标签由 `gain`、`walkingMode` 和 `adaptiveDamping` 三项共同决定。显式参数优先于预设。三项与任何预设都不匹配时返回 `null`，首次循环切换进入 A。平滑时间、阻尼上下限等调节参数跨模式保留。
+
+切换模式保留指针位置、已注册目标、传感器订阅和点击设置，清空运动历史及未完成的停留进度。已点击的目标仍需移开才能再次自动点击。重复选择当前模式会保留进度。
+
 ## 接入其他 Agent
 
 CLI 需要 Node.js 22 或更高版本。在包含 `agent/app.json` 的 npm 项目根目录执行以下命令。若要打包 Agent，请先在项目中安装官方 AIX CLI，或确保 PATH 中有 `aix`。
@@ -136,7 +166,7 @@ this.pointer.configure({ autoClick: false });
 
 ## 行走模式（按需开启）
 
-此功能仅在当前源码中提供，npm 的 0.3.1 版尚不包含它。测试时请用本仓库的复制脚本生成模块，避免旧版 prebuild 脚本覆盖新模块。
+使用上面的预览包或本仓库的复制脚本生成模块，避免旧版 prebuild 脚本覆盖新模块。
 
 ```js
 this.pointer.configure({
@@ -155,7 +185,7 @@ this.pointer.configure({
 
 ## 自适应阻尼（源码预览）
 
-默认关闭，npm 0.3.1 尚未包含此功能。请使用当前源码的复制脚本。阻尼和行走模式可以独立开关。
+默认关闭。阻尼和行走模式可以独立开关。
 
 ```js
 this.pointer.configure({
@@ -179,7 +209,7 @@ this.pointer.configure({
 - 圆形用圆心坐标，包含圆周。矩形用左上角坐标，排除右边界和下边界。重叠时按数组顺序取第一个。ID 为不重复的非空字符串或有限数字，支持 0。未命中返回 `null`。
 - 自定义 `hitTest(x,y)` 返回 ID 或 null，在已注册区域都未命中时调用。`createHitTest(targets)` 可生成可复用的命中检测函数。
 - `onHoverChange(id, previous)` 即时报告进入、切换和离开。`onActivate(id)` 与 `onDeactivate(id)` 通知激活和失活。`onClick(id,{source,elapsedMs,x,y})` 区分 `manual` 手动点击与 `dwell` 停留点击。计时值不含激活前的等待。
-- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain, effectiveGain, motionState, dwellPaused`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
+- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, mode, gain, effectiveGain, motionState, dwellPaused`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
 - `start()` 订阅宿主陀螺仪，`stop()` 释放并清空焦点，`center()` 回中，`leave()` 清除本次指向状态，`confirm()` 返回点击的 ID 或 null。用 `onError` 处理无传感器或启动失败。
 - `configure()` 支持上述时间设置和 `gain`（1）、`horizontalGain`（1.5）、`verticalGain`（2）、`deadZone`（0.015 rad/s）和 `frequency`（请求 60 Hz，停止后修改）。绕 X 轴旋转控制纵向，绕 Y 轴旋转控制横向，两个方向均取负。相对跟随可能出现漂移。
 
