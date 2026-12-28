@@ -30,11 +30,19 @@ export interface Settings {
   verticalGain?: number;
   deadZone?: number;
   maxGapMs?: number;
+  /** Smooth pitch and tolerate brief exits. Disabled by default. */
+  walkingMode?: boolean;
+  /** Vertical low-pass time constant in ms (90). Zero disables filtering. */
+  verticalSmoothingMs?: number;
+  /** Maximum interruption since the last reliable hit in ms (150). */
+  dwellGraceMs?: number;
+  /** Retention margin in logical pixels (12). Never enlarges the click area. */
+  dwellMarginPx?: number;
   frequency?: number;
 }
 export interface PointerState {
   x:number; y:number; hoverId:TargetId|null; activeId:TargetId|null;
-  progress:number; gain:number;
+  progress:number; gain:number; dwellPaused:boolean;
 }
 export interface ClickEvent {
   source:'manual'|'dwell'; elapsedMs:number; x:number; y:number;

@@ -134,13 +134,32 @@ this.pointer.configure({ autoClick: false });
 
 初始位置在中心，首个有效样本即可开始计时。切换目标、移出、隐藏页面或调整时间配置会取消待触发的点击。手动确认可在激活前点击当前指向的目标。手动或自动点击之后，须先移开才会再次自动点击，仍可主动手动确认。没有新样本时不会自动点击。
 
+## 行走模式（按需开启）
+
+此功能仅在当前源码中提供，npm 的 0.3.1 版尚不包含它。测试时请用本仓库的复制脚本生成模块，避免旧版 prebuild 脚本覆盖新模块。
+
+```js
+this.pointer.configure({
+  walkingMode: true, autoClick: true, dwellMs: 1000,
+  verticalSmoothingMs: 90, dwellGraceMs: 150, dwellMarginPx: 12
+});
+```
+
+初始化时也可传入以上参数。设置 `walkingMode: false` 恢复原有行为，默认关闭。此模式不会检测步数，也不会自行开启自动点击。
+
+- `verticalSmoothingMs` 是纵向低通滤波的时间常数。横向保持直接跟随。上下位置偏差从移动高度的 12% 增至 20% 时，指针逐渐加快跟随，降低大幅转头时的滞后。设为 0 关闭滤波。
+- 只有已激活的目标享有宽限。原始位置和屏幕指针都命中同一目标时才累计停留。任一位置短暂滑到空白处时，可保留高亮和进度，此时 `snapshot().dwellPaused` 为真。暂停期间禁止手动确认和自动点击。回到目标后继续计时，越界时间不计入停留。
+- `dwellGraceMs` 从上次有效命中开始计算。`dwellMarginPx` 表示目标边界以外可容忍的逻辑像素数。自定义 `hitTest` 按距上次有效指向点的距离计算，每帧可能查询两次，函数应避免副作用。任一容差设为 0 即恢复严格移出。指向其他目标、偏离过远、目标销毁或超时都会结束当前指向。原有的采样间隔限制仍然生效。
+
+默认参数是针对 480 × 352 测试页的起点。转头迟滞时可缩短平滑时间，按钮密集时可缩小容差或缩短宽限。用半径 26 px 的目标、上下各 34 px 的 2 Hz 纵向摆动，在 100 Hz 下模拟 4 秒，指针峰峰值从 68 px 降至 48 px。原模式未点击，行走模式在 1770 毫秒时累计有效停留 1000 毫秒并点击一次。运行 `node --test test/walking.test.js` 可复现。实际佩戴效果仍需验证。
+
 ## 坐标和回调
 
 - `bounds` 默认为 `{ left: 0, top: 0, width: 480, height: 352 }`。宽高表示移动跨度。坐标四舍五入到逻辑像素，两端均可到达。若要求整个指针始终可见，按指针半径向内缩小边界。
 - 圆形用圆心坐标，包含圆周。矩形用左上角坐标，排除右边界和下边界。重叠时按数组顺序取第一个。ID 为不重复的非空字符串或有限数字，支持 0。未命中返回 `null`。
 - 自定义 `hitTest(x,y)` 返回 ID 或 null，在已注册区域都未命中时调用。`createHitTest(targets)` 可生成可复用的命中检测函数。
 - `onHoverChange(id, previous)` 即时报告进入、切换和离开。`onActivate(id)` 与 `onDeactivate(id)` 通知激活和失活。`onClick(id,{source,elapsedMs,x,y})` 区分 `manual` 手动点击与 `dwell` 停留点击。计时值不含激活前的等待。
-- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
+- `snapshot()` 与 `onFrame(state)` 提供 `x, y, hoverId, activeId, progress, gain, dwellPaused`。自动点击进度从 0 逐渐接近 1，点击后清零。复杂页面可限制渲染频率。`onReading(ms, clickedId)` 上报每个有效样本，仅自动点击时 ID 非空。
 - `start()` 订阅宿主陀螺仪，`stop()` 释放并清空焦点，`center()` 回中，`leave()` 清除本次指向状态，`confirm()` 返回点击的 ID 或 null。用 `onError` 处理无传感器或启动失败。
 - `configure()` 支持上述时间设置和 `gain`（1）、`horizontalGain`（1.5）、`verticalGain`（2）、`deadZone`（0.015 rad/s）和 `frequency`（请求 60 Hz，停止后修改）。绕 X 轴旋转控制纵向，绕 Y 轴旋转控制横向，两个方向均取负。相对跟随可能出现漂移。
 

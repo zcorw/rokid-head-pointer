@@ -34,6 +34,18 @@ files[main]=files[main].replace("data: {","data: {show:true,").replace('root:thi
             this.pointer.addTarget('#right',{id:'right'});
             for(let i=1150;i<=2100;i+=50)p.tick(i);
             console.log('PROBE dwell',this.data.message,JSON.stringify(p.snapshot()));
+            const hits=[];
+            const walk=createHeadPointer({bounds:{left:10,top:44,width:460,height:252},
+              targets:[{id:5,x:240,y:170,radius:26}],walkingMode:true,autoClick:true,
+              onReading:(ms,id)=>{if(id!==null)hits.push([id,ms]);}});
+            let previous=0;
+            for(let n=0;n<=400;n++){
+              const offset=34*Math.sin(4*Math.PI*n/100);
+              walk.sample(n*10,(previous-offset)*100/504,0);
+              previous=offset;
+            }
+            walk.destroy();
+            console.log('PROBE walking',JSON.stringify(hits));
             this.onKeyUp({code:'Backspace'});
             this.onHide();this.onShow();
             console.log('PROBE card',this.paused,JSON.stringify(p.snapshot()));
@@ -69,6 +81,7 @@ let logs=[];
  fs.mkdirSync('dist',{recursive:true});
  await p.screenshot({path:'dist/ink-test.png'});
  const output=logs.join('\n');
+ if(!output.includes('PROBE walking [[5,1770]]')) throw Error('Unexpected walking dwell result');
  for(const signal of ['PROBE manual','"activeId":"left"','"activeId":"right"','PROBE removed','PROBE replacement','PROBE dwell 自动点击右侧','PROBE done']) if(!output.includes(signal)) throw Error('Missing '+signal);
  for(const label of ['removed','replacement','card true']) if(!logs.some(line=>line.includes('PROBE '+label)&&line.includes('"hoverId":null')&&line.includes('"progress":0')))throw Error(label);
  const lifecycle=output.match(/PROBE (?:sensor (?:start|stop)|card true)/g);
