@@ -105,7 +105,8 @@ function hpListen(owner,dispose) {
 const hpDefaults = {
   autoClick: false, dwellMs: 1000, activationDelayMs: 0,
   gain: 1, horizontalGain: 1.5, verticalGain: 2, deadZone: 0.015,
-  maxGapMs: 100, frequency: 60
+  maxGapMs: 100, frequency: 60,
+  walkingMode: false, verticalSmoothingMs: 90, dwellGraceMs: 150, dwellMarginPx: 12
 };
 
 function hpPositive(n, name, zero = false) {
@@ -118,6 +119,8 @@ function hpOptions(current, patch) {
   }
   const next = { ...current, ...patch };
   if (typeof next.autoClick !== 'boolean') throw new TypeError('autoClick must be boolean');
+  if (typeof next.walkingMode !== 'boolean') throw new TypeError('walkingMode must be boolean');
+  for (const key of ['verticalSmoothingMs','dwellGraceMs','dwellMarginPx']) hpPositive(next[key],key,true);
   for (const key of ['dwellMs','gain','horizontalGain','verticalGain','maxGapMs','frequency']) {
     hpPositive(next[key],key);
   }
@@ -131,23 +134,32 @@ function hpId(id) {
   throw new TypeError('Expected a nonempty string or finite numeric target id');
 }
 
+function inBox(r,a,b,pad=0) {
+  return !!r && a >= r.x-pad && a < r.x+r.width+pad && b >= r.y-pad && b < r.y+r.height+pad;
+}
+
+function regionFor({x,y,radius,width,height}) {
+  if (![x,y].every(Number.isFinite)) throw new TypeError('Invalid target coordinates');
+  if (radius !== undefined) {
+    hpPositive(radius,'radius');
+    return (a,b,pad=0) => (a-x)**2 + (b-y)**2 <= (radius+pad)**2;
+  }
+  hpPositive(width,'width');
+  hpPositive(height,'height');
+  const box = {x,y,width,height};
+  return (a,b,pad) => inBox(box,a,b,pad);
+}
+
 // The first region wins overlaps. Rectangles use top-left coordinates, circles use centers.
 export function createHitTest(targets) {
   if (!Array.isArray(targets)) throw new TypeError('targets must be an array');
   const ids = new Set();
   const regions = targets.map(t => {
-    const {id,x,y,radius,width,height} = t;
+    const {id} = t;
     hpId(id);
     if (ids.has(id)) throw new TypeError('Duplicate target id: ' + id);
     ids.add(id);
-    if (![x,y].every(Number.isFinite)) throw new TypeError('Invalid target coordinates');
-    if (radius !== undefined) {
-      hpPositive(radius,'radius');
-      return {id, contains: (a,b) => (a-x)**2 + (b-y)**2 <= radius**2};
-    }
-    hpPositive(width,'width');
-    hpPositive(height,'height');
-    return {id, contains: (a,b) => a >= x && a < x+width && b >= y && b < y+height};
+    return {id, contains:regionFor(t)};
   });
   return (x,y) => {
     for (const region of regions) if (region.contains(x,y)) return region.id;
@@ -172,6 +184,7 @@ export function createHeadPointer(options = {}) {
   let observer = null, sweep = null, destroyed = false;
   let config = hpOptions(hpDefaults,settings);
   let u = 0.5, v = 0.5, previous = null, lastTick = null, entered = null;
+  let rawV = v, pausedAt = null, contactX = 0, contactY = 0;
   let hoverId = null, activeId = null, locked = false, progress = 0;
   let sensor = null, detach = null, lastFrame = null, canAutoStart = true;
   const x = () => Math.round(left + width*u);
@@ -179,7 +192,7 @@ export function createHeadPointer(options = {}) {
   const clamp = n => Math.max(0, Math.min(1,n));
 
   function snapshot() {
-    return {x:x(), y:y(), hoverId, activeId, progress, gain:config.gain};
+    return {x:x(), y:y(), hoverId, activeId, progress, gain:config.gain, dwellPaused:pausedAt !== null};
   }
 
   function publish() {
@@ -187,7 +200,8 @@ export function createHeadPointer(options = {}) {
     const s = snapshot();
     if (lastFrame && s.x === lastFrame.x && s.y === lastFrame.y &&
         s.hoverId === lastFrame.hoverId && s.activeId === lastFrame.activeId &&
-        s.progress === lastFrame.progress && s.gain === lastFrame.gain) return;
+        s.progress === lastFrame.progress && s.gain === lastFrame.gain &&
+        s.dwellPaused === lastFrame.dwellPaused) return;
     lastFrame = s;
     onFrame(s);
   }
@@ -206,6 +220,7 @@ export function createHeadPointer(options = {}) {
 
   function transition(id) {
     if (id === hoverId) return;
+    pausedAt = null;
     const old = hoverId, active = activeId;
     hoverId = id;
     activeId = null;
@@ -266,6 +281,7 @@ export function createHeadPointer(options = {}) {
         continue;
       }
       if (item.measureNode) {
+        const old = item.box;
         try { item.box = item.measureNode(); }
         catch (error) {
           removeTarget(id);
@@ -273,7 +289,14 @@ export function createHeadPointer(options = {}) {
           else throw error;
           continue;
         }
-        if (id === hoverId && !item.contains(x(),y())) { transition(null); publish(); }
+        const box = item.box;
+        const moved = !old || !box || old.x !== box.x || old.y !== box.y ||
+          old.width !== box.width || old.height !== box.height;
+        // A moving or hidden control cannot borrow the head-motion grace period.
+        if (id === hoverId && (!config.walkingMode || moved) &&
+            (!item.contains(x(),y()) || (config.walkingMode && !item.contains(x(),rawY())))) {
+          transition(null); publish();
+        }
       }
     }
   }
@@ -298,13 +321,9 @@ export function createHeadPointer(options = {}) {
     if (node) {
       item.measureNode = () => hpMeasure(node,scope,rules,measure);
       item.box = item.measureNode();
-      item.contains = (a,b) => {
-        const r = item.box;
-        return !!r && a >= r.x && a < r.x+r.width && b >= r.y && b < r.y+r.height;
-      };
+      item.contains = (a,b,pad) => inBox(item.box,a,b,pad);
     } else {
-      const test = createHitTest([{...target,id}]);
-      item.contains = (a,b) => test(a,b) !== null;
+      item.contains = regionFor(target);
     }
     const dispose = () => entries.get(id)?.dispose === dispose && removeTarget(id);
     item.dispose = dispose;
@@ -314,24 +333,56 @@ export function createHeadPointer(options = {}) {
     return dispose;
   }
 
-  function aim() {
-    refreshTargets();
-    const a = x(), b = y();
+  function rawY() { return Math.round(top + height*rawV); }
+
+  function hit(a,b) {
     for (const item of entries.values()) {
-      if (!item.removing && item.contains(a,b)) { transition(item.id); return; }
+      if (!item.removing && item.contains(a,b)) return item.id;
     }
     const id = fallback ? fallback(a,b) : null;
-    transition(id == null ? null : hpId(id));
+    return id == null ? null : hpId(id);
+  }
+
+  function aim(now,priorTick=lastTick) {
+    refreshTargets();
+    const a = x(), b = y(), displayed = hit(a,b);
+    if (!config.walkingMode) return transition(displayed);
+    const raw = rawY(), measured = raw === b ? displayed : hit(a,raw);
+    if (pausedAt !== null && now !== undefined && now-pausedAt > config.dwellGraceMs) transition(null);
+    if (displayed !== null && displayed === measured) {
+      transition(displayed);
+      contactX = a;
+      contactY = raw;
+      if (pausedAt !== null && now !== undefined) {
+        if (entered !== null) entered += now-pausedAt;
+        pausedAt = null;
+      }
+      return;
+    }
+    // Never bridge another target. Padding only retains an existing activation.
+    if (activeId !== null && priorTick !== null && config.dwellGraceMs && config.dwellMarginPx &&
+        (displayed === null || displayed === activeId) && (measured === null || measured === activeId)) {
+      const item = entries.get(activeId), pad = config.dwellMarginPx;
+      const nearby = item ? item.contains(a,b,pad) && item.contains(a,raw,pad) :
+        Math.hypot(a-contactX,raw-contactY) <= pad && Math.hypot(a-contactX,b-contactY) <= pad;
+      if (nearby) {
+        if (pausedAt === null) pausedAt = priorTick;
+        if (now === undefined || now-pausedAt <= config.dwellGraceMs) return;
+      }
+    }
+    transition(null);
   }
 
   function leave() {
     transition(null);
+    rawV = v;
     lastTick = previous = null;
     publish();
   }
 
   function center() {
-    u = v = 0.5;
+    u = v = rawV = 0.5;
+    pausedAt = null;
     lastTick = previous = null;
     cancel();
     aim();
@@ -343,7 +394,15 @@ export function createHeadPointer(options = {}) {
     if (sensor && next.frequency !== config.frequency) throw new Error('Stop before changing frequency');
     const activationChanged = config.activationDelayMs !== next.activationDelayMs;
     const resetTimer = config.autoClick !== next.autoClick || config.dwellMs !== next.dwellMs;
+    const walkingChanged = ['walkingMode','verticalSmoothingMs','dwellGraceMs','dwellMarginPx']
+      .some(k=>config[k] !== next[k]);
     config = next;
+    if (walkingChanged) {
+      rawV = v;
+      previous = lastTick = null;
+      if (pausedAt !== null) transition(null);
+      cancel();
+    }
     if (activationChanged || resetTimer) cancel();
     if (activationChanged && activeId !== null) {
       const old = activeId;
@@ -369,7 +428,16 @@ export function createHeadPointer(options = {}) {
     if (dt > 0 && dt <= config.maxGapMs) {
       const k = dt * config.gain / 1000;
       if (Math.abs(yaw) > config.deadZone) u = clamp(u - config.horizontalGain*yaw*k);
-      if (Math.abs(pitch) > config.deadZone) v = clamp(v - config.verticalGain*pitch*k);
+      if (Math.abs(pitch) > config.deadZone) rawV = clamp(rawV - config.verticalGain*pitch*k);
+      const tau = config.walkingMode ? config.verticalSmoothingMs : 0;
+      // Elapsed time, not sample count, determines the filter response. A large
+      // intentional displacement should not leave the cursor trailing behind.
+      const delta = rawV-v;
+      const catchUp = clamp((Math.abs(delta)-0.12)/0.08);
+      if (!tau || catchUp === 1) v = rawV;
+      else v += delta * (1-Math.exp(-dt/(tau*(1-catchUp))));
+    } else {
+      rawV = v;
     }
     return true;
   }
@@ -381,7 +449,7 @@ export function createHeadPointer(options = {}) {
   }
 
   function click(source,elapsedMs) {
-    if (hoverId === null) return null;
+    if (hoverId === null || pausedAt !== null) return null;
     const id = hoverId;
     locked = true;
     cancel();
@@ -400,11 +468,15 @@ export function createHeadPointer(options = {}) {
 
   function tick(now) {
     if (!Number.isFinite(now)) return null;
-    if (lastTick !== null && (now < lastTick || now-lastTick > config.maxGapMs)) cancel();
+    const prior = lastTick;
+    if (prior !== null && (now < prior || now-prior > config.maxGapMs)) {
+      if (pausedAt !== null) transition(null);
+      cancel();
+    }
     lastTick = now;
-    aim();
+    aim(now,prior);
     let clicked = null;
-    if (hoverId !== null) {
+    if (hoverId !== null && pausedAt === null) {
       if (entered === null) entered = now;
       const delay = activeId === null ? config.activationDelayMs : 0;
       if (activeId === null && now-entered >= delay) {

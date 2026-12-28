@@ -134,13 +134,32 @@ this.pointer.configure({ autoClick: false });
 
 The first valid sample can start timing at the center. Changing targets, exiting, hiding or changing timing settings cancels pending time. Manual confirmation can click the currently hovered target before activation. After either kind of click, dwell stays locked until exit. A deliberate manual confirmation remains possible. No samples means no automatic clicks.
 
+## Walking mode (opt in)
+
+This feature is available in the source checkout. The published npm 0.3.1 package does not include it. Test using this checkout’s copy helper and avoid replacing the generated module with an older prebuild hook.
+
+```js
+this.pointer.configure({
+  walkingMode: true, autoClick: true, dwellMs: 1000,
+  verticalSmoothingMs: 90, dwellGraceMs: 150, dwellMarginPx: 12
+});
+```
+
+Use the same options when creating the pointer. Set `walkingMode: false` for the original behavior (default). This mode does not detect steps or enable automatic clicks by itself.
+
+- `verticalSmoothingMs` is the time constant of a vertical low-pass filter. Horizontal movement stays direct. To reduce lag on large turns, the filter catches up as the vertical difference grows from 12% to 20% of the movement height. Set it to zero to disable filtering.
+- Only an already active target gets a grace period. Both the unfiltered aim and the displayed cursor must hit the same target to advance dwell. If either briefly slips into empty space, the highlight and progress can remain while `snapshot().dwellPaused` is true. No confirmation or automatic click is accepted during this pause. Returning resumes the previous progress without counting the interruption.
+- `dwellGraceMs` starts at the last confirmed hit. `dwellMarginPx` limits the extra distance beyond the boundary in logical pixels. For a custom `hitTest`, distance is measured from the last confirmed aim. Use a side-effect-free function because it may run twice per sample. Set either limit to zero for strict exits. Another target, a larger excursion, removal or a timeout ends the visit. The existing sample gap limit still applies.
+
+Tune on the intended device. Lower smoothing if turns feel delayed. Reduce the margin or grace interval for nearby buttons. The defaults are starting values for the 480 × 352 lab. In a synthetic four-second test at 100 Hz with ±34 px vertical motion at 2 Hz and a 26 px target radius, travel fell from 68 to 48 px peak-to-peak. Strict mode never clicked. Walking mode clicked once at 1770 ms after 1000 ms of valid dwell. Run `node --test test/walking.test.js` to reproduce it. This test does not establish real-world walking performance.
+
 ## Coordinates and callbacks
 
 - `bounds` defaults to `{ left: 0, top: 0, width: 480, height: 352 }`. Width and height are movement spans. Position is rounded to logical pixels, including the endpoints. Inset bounds by the cursor radius if the entire cursor must remain visible.
 - Circles use center coordinates and include the radius. Rectangles start at the top left and exclude the right and bottom edges. The first matching target wins. IDs are unique nonempty strings or finite numbers, including 0. A miss returns `null`.
 - A custom `hitTest(x,y)` returns an ID or null and is consulted after dynamic targets. `createHitTest(targets)` builds a reusable resolver.
 - `onHoverChange(id, previous)` reports entry, switching and exit immediately. `onActivate(id)` and `onDeactivate(id)` indicate delayed focus and loss of focus. `onClick(id,{source,elapsedMs,x,y})` reports `manual` or `dwell`. The elapsed value excludes activation delay.
-- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
+- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain, dwellPaused`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
 - `start()` subscribes to the host Gyroscope, `stop()` detaches and clears focus, `center()` recenters, `leave()` clears the current visit and `confirm()` returns the clicked ID or null. Supply `onError` to handle unavailable sensors and startup failures.
 - `configure()` accepts the timing settings and `gain` (1), `horizontalGain` (1.5), `verticalGain` (2), `deadZone` (0.015 rad/s) and `frequency` (60 Hz requested, change while stopped). X-axis rotation drives vertical movement and Y-axis rotation drives horizontal movement. Both are inverted. Relative tracking can drift.
 
