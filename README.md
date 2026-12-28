@@ -153,13 +153,33 @@ Use the same options when creating the pointer. Set `walkingMode: false` for the
 
 Tune on the intended device. Lower smoothing if turns feel delayed. Reduce the margin or grace interval for nearby buttons. The defaults are starting values for the 480 × 352 lab. In a synthetic four-second test at 100 Hz with ±34 px vertical motion at 2 Hz and a 26 px target radius, travel fell from 68 to 48 px peak-to-peak. Strict mode never clicked. Walking mode clicked once at 1770 ms after 1000 ms of valid dwell. Run `node --test test/walking.test.js` to reproduce it. This test does not establish real-world walking performance.
 
+## Adaptive damping (source preview)
+
+Disabled by default and not included in npm 0.3.1. Use the copy script in this checkout. Damping and walking mode work independently.
+
+```js
+this.pointer.configure({
+  adaptiveDamping: true,
+  damping: {
+    maxGain: 1, aimGain: 0.3, minGain: 0.1,
+    analysisWindowMs: 300, engageMs: 200, releaseMs: 50
+  }
+});
+```
+
+These defaults are also valid at creation. Partial updates preserve other damping settings. Use positive numbers with `minGain <= aimGain <= maxGain`. These values multiply the base `gain`. Read `effectiveGain` and `motionState` from `snapshot()` or `onFrame`, even when the coordinates stay still.
+
+The tracker compares recent angular travel with the earlier part of the window before applying gain. States are `fixed` (disabled), `moving` (normal travel), `slowing` (braking outside targets), `aiming` (over a target) and `steady` (settled on an active target). A fast turn or sustained directional movement releases damping. The two response times approximate 95% of a gain change. Centering, stopping or a sensor gap clears motion history. Switching damping settings resets dwell progress.
+
+For a comparison, use walking mode at gain 0.6, damping alone at gain 1, then both at gain 1. Set `autoClick` separately. In combined mode the walking hit checks use damped positions before and after vertical smoothing. Run `node --test test/damping.test.js` for synthetic replays. Slow deliberate motion and oscillation can look alike. Check unintended clicks and release delay on hardware.
+
 ## Coordinates and callbacks
 
 - `bounds` defaults to `{ left: 0, top: 0, width: 480, height: 352 }`. Width and height are movement spans. Position is rounded to logical pixels, including the endpoints. Inset bounds by the cursor radius if the entire cursor must remain visible.
 - Circles use center coordinates and include the radius. Rectangles start at the top left and exclude the right and bottom edges. The first matching target wins. IDs are unique nonempty strings or finite numbers, including 0. A miss returns `null`.
 - A custom `hitTest(x,y)` returns an ID or null and is consulted after dynamic targets. `createHitTest(targets)` builds a reusable resolver.
 - `onHoverChange(id, previous)` reports entry, switching and exit immediately. `onActivate(id)` and `onDeactivate(id)` indicate delayed focus and loss of focus. `onClick(id,{source,elapsedMs,x,y})` reports `manual` or `dwell`. The elapsed value excludes activation delay.
-- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain, dwellPaused`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
+- `snapshot()` and `onFrame(state)` expose `x, y, hoverId, activeId, progress, gain, effectiveGain, motionState, dwellPaused`. Dwell progress runs from 0 toward 1 and clears on a click. Throttle rendering for expensive pages. `onReading(ms, clickedId)` reports every accepted sample, with a non-null ID only for an automatic click.
 - `start()` subscribes to the host Gyroscope, `stop()` detaches and clears focus, `center()` recenters, `leave()` clears the current visit and `confirm()` returns the clicked ID or null. Supply `onError` to handle unavailable sensors and startup failures.
 - `configure()` accepts the timing settings and `gain` (1), `horizontalGain` (1.5), `verticalGain` (2), `deadZone` (0.015 rad/s) and `frequency` (60 Hz requested, change while stopped). X-axis rotation drives vertical movement and Y-axis rotation drives horizontal movement. Both are inverted. Relative tracking can drift.
 
